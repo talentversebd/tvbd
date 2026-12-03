@@ -236,6 +236,11 @@ textarea.fi{min-height:80px;resize:vertical}
             </div>
             <p style="font-size:.72rem;color:var(--muted);margin:-8px 0 14px;">Leave blank to keep voting open any time it's active. If set, voting auto-opens/closes at these times.</p>
 
+            <div class="fg"><label>🗳️ Votes per position (optional)</label>
+              <textarea class="fi" id="es-limits" rows="3" placeholder="Executive Member | 3&#10;Vice President | 2"></textarea>
+              <p style="font-size:.72rem;color:var(--muted);margin-top:6px;">One line per position: <b>Position | how many candidates a voter may choose</b>. Positions not listed here stay "choose one". The position name must match the candidates' position exactly.</p>
+            </div>
+
             <button class="fs-btn" style="width:100%;" onclick="saveElectionSettings()">💾 Save Settings</button>
           </div>
 
@@ -340,7 +345,7 @@ textarea.fi{min-height:80px;resize:vertical}
 <script type="module" src="firebase-config.js"></script>
 <script src="admin-log.js"></script>
 <script src="admin-auth.js"></script>
-<script src="data.js?v=10"></script>
+<script src="data.js?v=19"></script>
 
 <script>
 /*===== EC LOGIN (real Firebase Auth — no password stored here) ===== */
@@ -653,6 +658,7 @@ async function loadElectionSettingsForm(){
   document.getElementById('es-desc').value = s.description||'';
   document.getElementById('es-start').value = tsToLocal(s.startAt);
   document.getElementById('es-end').value = tsToLocal(s.endAt);
+  document.getElementById('es-limits').value = Object.entries(s.positionLimits||{}).map(([p,n])=>p+' | '+n).join('\n');
   document.getElementById('es-round-id').textContent = s.electionId || '(no round started yet)';
   document.getElementById('es-nom-active').checked = s.nominationsActive||false;
   document.getElementById('es-nom-start').value = tsToLocal(s.nominationsStart);
@@ -721,6 +727,13 @@ async function saveElectionSettings(){
       electionId: ecElectionId
     };
     if(data.startAt && data.endAt && data.endAt<=data.startAt) return toast("End time must be after start time!", true);
+    const limits={};
+    document.getElementById('es-limits').value.split('\n').forEach(l=>{
+      const i=l.lastIndexOf('|'); if(i<0) return;
+      const p=l.slice(0,i).trim(), n=parseInt(l.slice(i+1),10);
+      if(p && n>=1 && n<=50) limits[p]=n;
+    });
+    data.positionLimits=limits;
     const ok = await updateElectionSettings(data);
     if(ok) toast("Settings saved! ✅");
     else toast("Failed to save — check Firestore rules for 'settings' collection.", true);

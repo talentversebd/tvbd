@@ -108,9 +108,9 @@ textarea.nm-fi{min-height:110px;resize:vertical;}
         <div class="nm-fg"><label>Email *</label><input class="nm-fi" type="email" id="nm-in-email" placeholder="you@email.com"></div>
         <div class="nm-fg"><label>Phone *</label><input class="nm-fi" id="nm-in-phone" placeholder="01XXXXXXXXX"></div>
         <div class="nm-fg">
-          <label>Position You're Running For *</label>
-          <input class="nm-fi" id="nm-in-position" list="nm-pos-list" placeholder="e.g. President, Vice President...">
-          <datalist id="nm-pos-list"></datalist>
+          <label>Position(s) You're Running For * <span style="font-weight:400;color:var(--muted);">(you can choose more than one)</span></label>
+          <div id="nm-pos-checks" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;"></div>
+          <input class="nm-fi" id="nm-in-position" placeholder="Other position(s) — separate with commas">
         </div>
         <div class="nm-fg">
           <label>Your Statement (why you want this role)</label>
@@ -128,7 +128,7 @@ textarea.nm-fi{min-height:110px;resize:vertical;}
 
         <div id="nm-extra-fields"></div>
 
-        <p style="font-size:.75rem;color:var(--muted);margin-bottom:16px;">💡 You can only submit one nomination per round. The EC may contact you using the email/phone above.</p>
+        <p style="font-size:.75rem;color:var(--muted);margin-bottom:16px;">💡 You can nominate for several positions at once, but only once per position. The EC may contact you using the email/phone above.</p>
 
         <button class="nm-btn" id="nm-submit-btn" onclick="submitNomination()">Submit Nomination →</button>
       </div>
@@ -149,7 +149,7 @@ textarea.nm-fi{min-height:110px;resize:vertical;}
 </div>
 
 <script type="module" src="firebase-config.js"></script>
-<script src="data.js?v=10"></script>
+<script src="data.js?v=19"></script>
 
 <script>
 function toast(msg, isErr=false){
@@ -176,7 +176,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     const candidates = await loadElectionCandidates();
     const positions = [...new Set(candidates.map(c=>c.position).filter(Boolean))];
-    document.getElementById('nm-pos-list').innerHTML = positions.map(p=>`<option value="${p}">`).join('');
+    Object.keys(nmSettings.positionLimits || {}).forEach(p=>{ if(p && !positions.includes(p)) positions.push(p); });
+    document.getElementById('nm-pos-checks').innerHTML = positions.map((p,i)=>`
+      <label style="display:inline-flex;align-items:center;gap:7px;padding:8px 13px;border:1px solid var(--bdr2);border-radius:99px;background:var(--card2);cursor:pointer;font-size:.85rem;">
+        <input type="checkbox" class="nm-pos-cb" value="${nmEsc(p)}" style="accent-color:var(--blue-br);width:16px;height:16px;"> ${nmEsc(p)}
+      </label>`).join('');
   } catch(e) {}
 
   document.getElementById('nm-view-loading').classList.add('nm-hidden');
@@ -190,11 +194,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   const avail = getNominationAvailability(nmSettings);
   if(!avail.open){
     showClosed(avail);
-    return;
-  }
-
-  if(hasLocalNominationAttempt(nmSettings.electionId)){
-    showClosed({ reason:'already' });
     return;
   }
 
@@ -255,9 +254,12 @@ async function submitNomination(){
   const name=document.getElementById('nm-in-name').value.trim();
   const email=document.getElementById('nm-in-email').value.trim();
   const phone=document.getElementById('nm-in-phone').value.trim();
-  const position=document.getElementById('nm-in-position').value.trim();
+  const positions=[...document.querySelectorAll('.nm-pos-cb:checked')].map(c=>c.value);
+  document.getElementById('nm-in-position').value.split(',').map(s=>s.trim()).filter(Boolean).forEach(p=>{ if(!positions.some(x=>x.toLowerCase()===p.toLowerCase())) positions.push(p); });
   const statement=document.getElementById('nm-in-statement').value.trim();
-  if(!name || !email || !phone || !position) return toast("Name, email, phone and position are required!", true);
+  if(!name || !email || !phone || !positions.length) return toast("Name, email, phone and at least one position are required!", true);
+  if(positions.length>10) return toast("You can nominate for at most 10 positions at once.", true);
+  if(positions.some(p=>p.length>120)) return toast("A position name is too long.", true);
 
   const extra={};
   for(const f of (nmSettings.nominationFields||[])){
@@ -270,7 +272,7 @@ async function submitNomination(){
   const btn=document.getElementById('nm-submit-btn');
   btn.disabled=true; btn.textContent='Submitting...';
 
-  const result = await submitElectionNomination(nmSettings.electionId, { name, email, phone, position, statement, photo: nmPhotoUrl, extra });
+  const result = await submitElectionNomination(nmSettings.electionId, { name, email, phone, positions, statement, photo: nmPhotoUrl, extra });
 
   document.getElementById('nm-view-form').classList.add('nm-hidden');
   document.getElementById('nm-view-result').classList.remove('nm-hidden');
@@ -278,7 +280,7 @@ async function submitNomination(){
 
   if(!result.success){
     if(result.alreadyNominated){
-      box.innerHTML = `<div class="ri">✅</div><h2>Already Submitted</h2><p style="color:var(--muted);">You have already submitted a nomination for this round.</p>`;
+      box.innerHTML = `<div class="ri">✅</div><h2>Already Submitted</h2><p style="color:var(--muted);">You have already submitted a nomination for ${result.duplicates.map(nmEsc).join(', ')}.</p>`;
     } else {
       box.innerHTML = `<div class="ri">⚠️</div><h2>Submission Failed</h2><p style="color:var(--muted);">Something went wrong while submitting your nomination. Please try again.</p>`;
       btn.disabled=false; btn.textContent='Submit Nomination →';
@@ -288,7 +290,9 @@ async function submitNomination(){
     return;
   }
 
-  box.innerHTML = `<div class="ri">🎉</div><h2>Nomination Submitted!</h2><p style="color:var(--muted);">Thanks, ${name.split(' ')[0]}! The Election Committee will review your nomination. You'll be contacted using the email/phone you provided.</p>`;
+  const extraNote = (result.duplicates.length ? `<p style="color:var(--muted);margin-top:8px;">Already nominated earlier (skipped): ${result.duplicates.map(nmEsc).join(', ')}.</p>` : '')
+                  + (result.failed.length ? `<p style="color:#f87171;margin-top:8px;">Could not submit for: ${result.failed.map(nmEsc).join(', ')}. Please try again for these.</p>` : '');
+  box.innerHTML = `<div class="ri">🎉</div><h2>Nomination Submitted!</h2><p style="color:var(--muted);">Thanks, ${nmEsc(name.split(' ')[0])}! Nominated for: <b>${result.created.map(nmEsc).join(', ')}</b>. The Election Committee will review your nomination. You'll be contacted using the email/phone you provided.</p>${extraNote}`;
 }
 </script>
 <footer>

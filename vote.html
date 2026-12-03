@@ -169,7 +169,7 @@
 </div>
 
 <script type="module" src="firebase-config.js"></script>
-<script src="data.js?v=10"></script>
+<script src="data.js?v=19"></script>
 
 <script>
 function toast(msg, isErr=false){
@@ -275,51 +275,82 @@ async function startVoting(){
   document.getElementById('vt-view-ballot').classList.remove('vt-hidden');
 }
 
+function vtEsc(v){ return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function vtLimit(g){
+  const lim = parseInt((vtSettings.positionLimits||{})[g.position], 10);
+  return Math.max(1, Math.min(isNaN(lim)?1:lim, g.candidates.length));
+}
+
 function renderBallot(){
   const container=document.getElementById('vt-positions-container');
   vtSelections={};
-  container.innerHTML = vtPositions.map(group => `
-    <div class="vt-pos-group">
-      <div class="vt-pos-title">🏷️ ${group.position}</div>
-      <div class="vt-pos-hint">Choose one</div>
+  container.innerHTML = vtPositions.map((group,gi) => {
+    const lim=vtLimit(group), multi=lim>1, type=multi?'checkbox':'radio';
+    vtSelections[gi]={ ids:[], abstain:false };
+    return `
+    <div class="vt-pos-group" data-gi="${gi}">
+      <div class="vt-pos-title">🏷️ ${vtEsc(group.position)}</div>
+      <div class="vt-pos-hint">${multi?`Choose up to ${lim} candidates`:'Choose one'}</div>
       ${group.candidates.map(c => `
-        <label class="vt-opt" id="vt-opt-${group.position}-${c.id}" onclick="vtSelect('${group.position}','${c.id}')">
-          <input type="radio" name="vt-${group.position}" value="${c.id}">
-          ${c.photo ? `<img src="${c.photo}">` : `<div class="vt-opt-ph">${(c.name||'NA').substring(0,2).toUpperCase()}</div>`}
+        <label class="vt-opt" data-gi="${gi}" data-cid="${vtEsc(c.id)}">
+          <input type="${type}" name="vt-g${gi}" value="${vtEsc(c.id)}">
+          ${/^https?:\/\//.test(c.photo||'') ? `<img src="${vtEsc(c.photo)}" alt="">` : `<div class="vt-opt-ph">${vtEsc((c.name||'NA').substring(0,2).toUpperCase())}</div>`}
           <div class="vt-opt-body">
-            <div class="vt-opt-name">${c.name}${c.ballotNo?` <span style="color:var(--muted);font-weight:400;">#${c.ballotNo}</span>`:''}</div>
-            ${c.manifesto ? `<div class="vt-opt-manifesto">${c.manifesto}</div>` : ''}
+            <div class="vt-opt-name">${vtEsc(c.name)}${c.ballotNo?` <span style="color:var(--muted);font-weight:400;">#${vtEsc(c.ballotNo)}</span>`:''}</div>
+            ${c.manifesto ? `<div class="vt-opt-manifesto">${vtEsc(c.manifesto)}</div>` : ''}
           </div>
         </label>`).join('')}
-      <label class="vt-opt abstain" id="vt-opt-${group.position}-abstain" onclick="vtSelect('${group.position}','')">
-        <input type="radio" name="vt-${group.position}" value="">
+      <label class="vt-opt abstain" data-gi="${gi}" data-cid="">
+        <input type="${type}" name="vt-g${gi}" value="">
         <div class="vt-opt-body"><div class="vt-opt-name">Abstain (no vote for this position)</div></div>
       </label>
-    </div>`).join('');
+    </div>`;
+  }).join('');
+  container.onchange = e => {
+    const inp=e.target; if(!inp || inp.tagName!=='INPUT') return;
+    const lab=inp.closest('.vt-opt'); if(!lab) return;
+    vtPick(+lab.dataset.gi, lab.dataset.cid, inp.checked, inp);
+  };
   updateReviewBtn();
 }
 
-function vtSelect(position, candidateId){
-  vtSelections[position]=candidateId;
-  document.querySelectorAll(`[id^="vt-opt-${position}-"]`).forEach(el=>el.classList.remove('selected'));
-  const id = candidateId ? `vt-opt-${position}-${candidateId}` : `vt-opt-${position}-abstain`;
-  document.getElementById(id).classList.add('selected');
-  document.querySelector(`input[name="vt-${position}"][value="${candidateId}"]`).checked = true;
+function vtPick(gi, cid, checked, inp){
+  const g=vtPositions[gi], st=vtSelections[gi], lim=vtLimit(g);
+  if(!cid){ // abstain
+    st.abstain = checked; if(checked) st.ids=[];
+  } else if(lim===1){
+    st.ids=[cid]; st.abstain=false;
+  } else if(checked){
+    if(st.ids.length>=lim){ inp.checked=false; return toast(`You can choose at most ${lim} for ${g.position}.`, true); }
+    st.ids.push(cid); st.abstain=false;
+  } else {
+    st.ids=st.ids.filter(x=>x!==cid);
+  }
+  vtSyncGroup(gi);
   updateReviewBtn();
+}
+
+function vtSyncGroup(gi){
+  const st=vtSelections[gi];
+  document.querySelectorAll(`.vt-opt[data-gi="${gi}"]`).forEach(l=>{
+    const cid=l.dataset.cid, on = cid ? st.ids.includes(cid) : st.abstain;
+    l.classList.toggle('selected', on);
+    l.querySelector('input').checked = on;
+  });
 }
 
 function updateReviewBtn(){
-  const allChosen = vtPositions.every(g => vtSelections.hasOwnProperty(g.position));
+  const allChosen = vtPositions.every((g,gi) => { const st=vtSelections[gi]; return st && (st.ids.length>0 || st.abstain); });
   document.getElementById('vt-review-btn').disabled = !allChosen;
 }
 
 function reviewBallot(){
   const list=document.getElementById('vt-confirm-list');
-  list.innerHTML = vtPositions.map(g=>{
-    const cid=vtSelections[g.position];
-    const cand = cid ? g.candidates.find(c=>c.id===cid) : null;
+  list.innerHTML = vtPositions.map((g,gi)=>{
+    const st=vtSelections[gi];
+    const names = st.ids.map(id=>{ const c=g.candidates.find(x=>x.id===id); return c?c.name:''; }).filter(Boolean);
     return `<div class="vt-confirm-item">
-      <div><div class="vt-confirm-pos">${g.position}</div><div class="vt-confirm-choice">${cand ? cand.name : 'Abstain'}</div></div>
+      <div><div class="vt-confirm-pos">${vtEsc(g.position)}</div><div class="vt-confirm-choice">${names.length ? names.map(vtEsc).join(', ') : 'Abstain'}</div></div>
     </div>`;
   }).join('');
   document.getElementById('vt-view-ballot').classList.add('vt-hidden');
@@ -335,7 +366,7 @@ async function finalSubmitVote(){
   const btn=document.getElementById('vt-submit-btn');
   btn.disabled=true; btn.textContent='Submitting...';
 
-  const selections = vtPositions.map(g => ({ position: g.position, candidateId: vtSelections[g.position] || null }));
+  const selections = vtPositions.map((g,gi) => ({ position: g.position, candidateIds: vtSelections[gi].ids.slice() }));
   const result = await submitVote(vtSettings.electionId, vtVoter, selections);
 
   document.getElementById('vt-view-confirm').classList.add('vt-hidden');

@@ -249,6 +249,14 @@ service cloud.firestore {
       allow create: if true;
       allow read, update, delete: if isEC();
     }
+    // WHO voted for WHOM — readable ONLY by the main admin (not by other Election Committee members).
+    // id = round + email, so a second create is an update, which no one but the main admin may do.
+    match /election_vote_log/{id} {
+      allow create: if id.matches('[A-Za-z0-9_]{1,200}')
+                    && request.resource.data.keys().hasOnly(['electionId','name','email','phone','choices','castAt'])
+                    && request.resource.data.choices is list && request.resource.data.choices.size() <= 60;
+      allow read, update, delete: if isMain();
+    }
     match /election_voters/{id} {
       allow create: if true;
       allow read, update, delete: if isEC();
@@ -471,6 +479,30 @@ service cloud.firestore {
       allow create: if col.matches('log_.*') && signedIn()
                     && request.resource.data.get('uid', '') == request.auth.uid;
       allow read, delete: if col.matches('log_.*') && isMain();
+    }
+
+    // ---- Member portfolios (p.html / portfolio-edit.html) ----
+    // Anyone can open ONE portfolio by its link when the owner made it public; nobody can list them.
+    // Only the owner writes it (admin can read/delete). The slug is the document id.
+    function portfolioOk(slug) {
+      let d = request.resource.data;
+      return slug.matches('^[a-z0-9][a-z0-9-]{2,29}$')
+        && d.slug == slug
+        && d.uid == request.auth.uid
+        && d.public is bool
+        // a Member ID can only be claimed by its real owner (so nobody can borrow someone else's TVBD designation)
+        && (!('memberCode' in d) || d.memberCode == '' || d.memberCode == get(/databases/$(database)/documents/registered_users/$(request.auth.uid)).data.get('memberCode', ''))
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 60
+        && (!('bio' in d) || (d.bio is string && d.bio.size() <= 700))
+        && d.keys().hasOnly(['uid','slug','public','name','photo','location','memberCode','roles','bio','edu','orgs','projects','ach','skills','links','theme','hide','auto','updatedAt','createdAt']);
+    }
+    match /portfolios/{slug} {
+      allow get: if resource == null || resource.data.public == true
+                 || (signedIn() && resource.data.uid == request.auth.uid) || isMain();
+      allow list: if signedIn() && (resource.data.uid == request.auth.uid || isMain());
+      allow create: if signedIn() && portfolioOk(slug);
+      allow update: if signedIn() && resource.data.uid == request.auth.uid && portfolioOk(slug);
+      allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isMain());
     }
 
     // ---- Anything not listed above is closed ----

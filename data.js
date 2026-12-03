@@ -1974,6 +1974,22 @@ async function submitVote(electionId, voter, selections) {
     }
 
     markLocalVoteAttempt(electionId);
+    // Confidential vote log (who chose whom). Readable ONLY by the main admin
+    // (see Rules: election_vote_log). Written separately and non-fatally so a
+    // missing Rule can never block someone from voting. Election Committee
+    // members only ever see the anonymous totals above.
+    try {
+      await window.firebaseFunctions.setDoc(doc(db, "election_vote_log", voterId), {
+        electionId: electionId || 'default',
+        name: voter.name, email: voter.email, phone: voter.phone,
+        choices: selections.map(sel => ({
+          position: String(sel.position || ''),
+          candidateIds: Array.isArray(sel.candidateIds) ? sel.candidateIds : (sel.candidateId ? [sel.candidateId] : []),
+          candidateNames: Array.isArray(sel.candidateNames) ? sel.candidateNames : []
+        })),
+        castAt: Date.now()
+      });
+    } catch(e) { console.warn("Vote log not saved:", e && e.code); }
     return { success:true };
   } catch(err) {
     console.error("Submit vote error:", err);
@@ -2013,6 +2029,22 @@ async function loadElectionVoters() {
   }
 }
 function getElectionVoters() { return cache.electionVoters || []; }
+
+// MAIN ADMIN ONLY (Rules block everyone else): who voted for whom.
+async function loadElectionVoteLog() {
+  await waitForFirebase();
+  const { collection, getDocs } = window.firebaseFunctions;
+  const db = window.firebaseDB;
+  try {
+    const snap = await getDocs(collection(db, "election_vote_log"));
+    cache.electionVoteLog = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    return { ok:true, rows:cache.electionVoteLog };
+  } catch(err) {
+    console.error("Load vote log error:", err);
+    return { ok:false, denied: !!(err && err.code === 'permission-denied'), rows:[] };
+  }
+}
+function getElectionVoteLog() { return cache.electionVoteLog || []; }
 
 /*----- Nominations (public self-nomination, reviewed by EC before becoming a candidate) -----*/
 // One nomination per person per round: the doc ID is deterministic from

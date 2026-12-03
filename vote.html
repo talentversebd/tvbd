@@ -97,7 +97,7 @@
 <div class="page-header">
   <span class="eyebrow">🗳️ Secret Ballot</span>
   <h1 id="vt-page-title">Committee <span>Election</span></h1>
-  <p id="vt-page-desc">Cast your vote below. Your vote is completely anonymous.</p>
+  <p id="vt-page-desc">Cast your vote below. Your ballot is confidential.</p>
 </div>
 
 <section class="section">
@@ -125,7 +125,7 @@
         <div class="vt-fg"><label>Full Name *</label><input class="vt-fi" id="vt-in-name" placeholder="e.g. Abdur Rahman"></div>
         <div class="vt-fg"><label>Email *</label><input class="vt-fi" type="email" id="vt-in-email" placeholder="you@email.com"></div>
         <div class="vt-fg"><label>Phone *</label><input class="vt-fi" id="vt-in-phone" placeholder="01XXXXXXXXX"></div>
-        <p style="font-size:.75rem;color:var(--muted);margin-bottom:16px;">💡 Your name/email/phone are only used to make sure each person votes once. They are never linked to your ballot choices — the vote itself is completely anonymous.</p>
+        <p style="font-size:.75rem;color:var(--muted);margin-bottom:16px;">🔒 Your name/email/phone are used to make sure each person votes only once. Your choices are confidential: the Election Committee sees only the totals, and only the main administrator can see how each person voted.</p>
 
         <button class="vt-btn" onclick="startVoting()">Continue to Ballot →</button>
       </div>
@@ -197,7 +197,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if(vtSettings.title){
     document.getElementById('vt-page-title').innerHTML = `${vtSettings.title.split(' ')[0]||''} <span>${vtSettings.title.split(' ').slice(1).join(' ')}</span>`;
-    document.getElementById('vt-page-desc').textContent = vtSettings.description || 'Cast your vote below. Your vote is completely anonymous.';
+    document.getElementById('vt-page-desc').textContent = vtSettings.description || 'Cast your vote below. Your ballot is confidential.';
     document.getElementById('vt-e-title').innerHTML = vtSettings.title;
   }
   if(vtSettings.description) document.getElementById('vt-e-desc').textContent = vtSettings.description;
@@ -366,7 +366,7 @@ async function finalSubmitVote(){
   const btn=document.getElementById('vt-submit-btn');
   btn.disabled=true; btn.textContent='Submitting...';
 
-  const selections = vtPositions.map((g,gi) => ({ position: g.position, candidateIds: vtSelections[gi].ids.slice() }));
+  const selections = vtPositions.map((g,gi) => ({ position: g.position, candidateIds: vtSelections[gi].ids.slice(), candidateNames: vtSelections[gi].ids.map(id=>{const c=g.candidates.find(x=>x.id===id);return c?c.name:''}) }));
   const result = await submitVote(vtSettings.electionId, vtVoter, selections);
 
   document.getElementById('vt-view-confirm').classList.add('vt-hidden');
@@ -385,7 +385,7 @@ async function finalSubmitVote(){
     return;
   }
 
-  box.innerHTML = `<div class="ri">🎉</div><h2>Thank You for Voting!</h2><p style="color:var(--muted);">Your ballot has been securely and anonymously recorded. Results will be announced by the Election Committee once voting closes.</p>`;
+  box.innerHTML = `<div class="ri">🎉</div><h2>Thank You for Voting!</h2><p style="color:var(--muted);">Your ballot has been securely recorded. Results will be announced by the Election Committee once voting closes.</p>`;
 }
 </script>
 <footer>

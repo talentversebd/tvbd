@@ -157,6 +157,7 @@ textarea.fi{min-height:80px;resize:vertical}
         <button class="adm-nb" data-sec="voters-adm" onclick="goSec(this)"><span class="ico">📋</span>Voters</button>
         <button class="adm-nb" data-sec="set-adm" onclick="goSec(this)"><span class="ico">⚙️</span>Settings</button>
         <button class="adm-nb" data-sec="res-adm" onclick="goSec(this)"><span class="ico">📈</span>Results</button>
+        <button class="adm-nb" id="vlog-nb" data-sec="vlog-adm" onclick="goSec(this)" style="display:none"><span class="ico">🔐</span>Vote Log</button>
       </nav>
       <div class="adm-sb-footer">
         <button onclick="window.location.href='index.html'">← Site</button>
@@ -278,6 +279,20 @@ textarea.fi{min-height:80px;resize:vertical}
         </div>
       </div>
 
+      <!-- VOTE LOG (main admin only) -->
+      <div class="adm-sec" id="vlog-adm">
+        <div style="background:var(--card2);border:1px dashed var(--bdr2);border-radius:10px;padding:14px 16px;margin-bottom:14px;font-size:.82rem;color:var(--lblue);">
+          🔐 Only the main administrator can see this page. It shows who voted for whom. Election Committee members cannot open it (Firestore Rules block them).
+        </div>
+        <input class="fi" id="vlog-q" placeholder="Search name / email / phone / candidate…" oninput="renderVoteLog()" style="margin-bottom:12px;">
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th>Name</th><th>Email / Phone</th><th>Choices</th><th>Voted At</th></tr></thead>
+            <tbody id="vlogtbl"></tbody>
+          </table>
+        </div>
+      </div>
+
       <!-- RESULTS -->
       <div class="adm-sec" id="res-adm">
         <div id="res-content"></div>
@@ -367,7 +382,7 @@ window.addEventListener('unhandledrejection', e => {
   toast('Error: ' + (e.reason?.message || e.reason || 'unknown'), true);
 });
 
-let ecBusy=false, ecWatching=false, ecBooted=false, ecFresh=false;
+let ecBusy=false, ecWatching=false, ecBooted=false, ecFresh=false, ecIsMain=false;
 async function doLogin(){
   if(ecBusy) return;
   const u=document.getElementById('lu').value.trim();
@@ -387,6 +402,8 @@ function checkAuth(){
     ()=>{
       document.getElementById('adm-login').style.display='none';
       document.getElementById('adm-shell').style.display='flex';
+      ecIsMain = ((window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser.email) || '').toLowerCase() === 'talentversebangladesh@gmail.com';
+      const vnb=document.getElementById('vlog-nb'); if(vnb) vnb.style.display = ecIsMain ? '' : 'none';
       if(!ecBooted){ ecBooted=true; initPanel(); if(ecFresh) toast("Welcome, EC! 👋"); }
     },
     ()=>{
@@ -413,7 +430,7 @@ function goSec(btn){
   document.getElementById(secId).classList.add('active');
   document.querySelectorAll('.adm-nb').forEach(b=>b.classList.remove('active'));
   btn.classList.add('active');
-  const titles={dash:'Dashboard',['cand-adm']:'Candidates','nom-adm':'Nominations','voters-adm':'Voters (Attendance)','set-adm':'Election Settings','res-adm':'Results (EC Only)'};
+  const titles={dash:'Dashboard',['cand-adm']:'Candidates','nom-adm':'Nominations','voters-adm':'Voters (Attendance)','set-adm':'Election Settings','res-adm':'Results (EC Only)','vlog-adm':'Vote Log (Main Admin Only)'};
   document.getElementById('adm-ptitle').textContent = titles[secId]||secId;
 
   const actions=document.getElementById('adm-topbar-actions');
@@ -423,6 +440,7 @@ function goSec(btn){
   if(secId==='res-adm') loadAndRenderResults();
   if(secId==='set-adm') loadElectionSettingsForm();
   if(secId==='voters-adm') loadAndRenderVoters();
+  if(secId==='vlog-adm') loadAndRenderVoteLog();
   if(secId==='nom-adm') loadAndRenderNominations();
   if(window.innerWidth<=700) closeSidebar();
 }
@@ -560,7 +578,30 @@ function renderVotersTable(){
   }).join('');
 }
 
-/*===== NOMINATIONS =====*/
+/*===== VOTE LOG (main admin only) =====*/
+async function loadAndRenderVoteLog(){
+  const tb=document.getElementById('vlogtbl');
+  if(!ecIsMain){ tb.innerHTML=`<tr class="empty-row"><td colspan="4">Only the main administrator can view this.</td></tr>`; return; }
+  tb.innerHTML=`<tr class="empty-row"><td colspan="4">⏳ Loading...</td></tr>`;
+  const r=await loadElectionVoteLog();
+  if(!r.ok){ tb.innerHTML=`<tr class="empty-row"><td colspan="4">${r.denied?'Access denied — publish the updated Firestore Rules (election_vote_log) and sign in as the main admin.':'Could not load the vote log.'}</td></tr>`; return; }
+  renderVoteLog();
+}
+function renderVoteLog(){
+  const tb=document.getElementById('vlogtbl'); if(!ecIsMain) return;
+  const q=(document.getElementById('vlog-q').value||'').toLowerCase().trim();
+  const rows=getElectionVoteLog().filter(v=>inRound(v)).sort((a,b)=>(b.castAt||0)-(a.castAt||0));
+  const txt=v=>(v.choices||[]).map(c=>c.position+': '+((c.candidateNames||[]).filter(Boolean).join(', ')||'Abstain')).join(' | ');
+  const f=rows.filter(v=>!q||(v.name+' '+v.email+' '+v.phone+' '+txt(v)).toLowerCase().includes(q));
+  if(!f.length){ tb.innerHTML=`<tr class="empty-row"><td colspan="4">${rows.length?'No match.':'No vote log yet. (Votes cast before this feature was added have no log.)'}</td></tr>`; return; }
+  tb.innerHTML=f.map(v=>{
+    const when=v.castAt?new Date(v.castAt).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
+    const ch=(v.choices||[]).map(c=>`<div><b>${esc(c.position)}</b>: ${esc((c.candidateNames||[]).filter(Boolean).join(', ')||'Abstain')}</div>`).join('');
+    return `<tr><td>${esc(v.name||'—')}</td><td>${esc(v.email||'—')}<br><span style="color:var(--muted)">${esc(v.phone||'')}</span></td><td>${ch}</td><td>${when}</td></tr>`;
+  }).join('');
+}
+
+/*===== NOMINATIONS =====
 async function loadAndRenderNominations(){
   document.getElementById('ntbl').innerHTML = `<tr class="empty-row"><td colspan="5">⏳ Loading...</td></tr>`;
   await loadElectionNominations();

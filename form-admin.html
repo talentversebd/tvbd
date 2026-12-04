@@ -195,6 +195,11 @@ select.fi{cursor:pointer}
       <input type="checkbox" id="ff-multistep">
       <label for="ff-multistep">📄 Multi-step form (প্রতিটি "Section Heading" থেকে নতুন পেজ — Next / Back বাটন সহ)</label>
     </div>
+    <div class="chk-wrap" style="margin-bottom:6px;">
+      <input type="checkbox" id="ff-branching" onchange="onToggleBranching(this.checked)">
+      <label for="ff-branching">🔀 Section routing — উত্তর অনুযায়ী Section-এ নিয়ে যান (Google Forms-এর "Go to section based on answer")</label>
+    </div>
+    <p style="font-size:.72rem;color:var(--muted);margin:0 0 15px 28px;">চালু করলে প্রতিটি "Section" একটি আলাদা পেজ হয়। Multiple Choice / Dropdown / Checkbox প্রশ্নের প্রতিটি অপশনের জন্য কোন Section-এ যাবে ঠিক করা যাবে। Checkbox-এ একাধিক টিক দিলে নির্বাচিত সবগুলোর Section ক্রমানুযায়ী দেখাবে। প্রতিটি Section-এর নিচে "এই Section-এর পর কী হবে" ঠিক করুন।</p>
     <div class="chk-wrap" style="margin-bottom:15px;">
       <input type="checkbox" id="ff-isquiz" onchange="onToggleQuizMode(this.checked)">
       <label for="ff-isquiz">Make this a quiz (mark correct answers &amp; auto-score)</label>
@@ -261,7 +266,7 @@ select.fi{cursor:pointer}
 <script src="data.js?v=13"></script>
 <script src="admin-log.js"></script>
 <script src="admin-auth.js?v=2"></script>
-<script src="form-admin.js?v=4"></script>
+<script src="form-admin.js?v=5"></script>
 <script src="fx.js"></script>
 <script src="pwa.js"></script>
 </body>

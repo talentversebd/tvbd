@@ -86,6 +86,14 @@ const FIELD_TYPES = {
 
 let ffFields = []; // working list of fields while the builder modal is open
 let ffIsQuiz = false;
+let ffBranching = false; // section routing on/off while the builder modal is open
+
+function onToggleBranching(on) {
+  ffBranching = !!on;
+  const ms = document.getElementById('ff-multistep');
+  if(ms) { if(on) ms.checked = false; ms.disabled = !!on; }
+  renderFieldRows();
+}
 
 function genFieldId() {
   return 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -114,6 +122,9 @@ function openFormBuilder() {
   document.getElementById('ff-status').value = 'draft';
   document.getElementById('ff-isquiz').checked = false;
   document.getElementById('ff-multistep').checked = false;
+  document.getElementById('ff-multistep').disabled = false;
+  document.getElementById('ff-branching').checked = false;
+  ffBranching = false;
   ffIsQuiz = false;
   document.getElementById('ff-duration-wrap').style.display = 'none';
   document.getElementById('ff-duration').value = '';
@@ -140,7 +151,10 @@ function editCustomForm(id) {
   document.getElementById('ff-desc').value = f.description || '';
   document.getElementById('ff-status').value = f.status || 'draft';
   document.getElementById('ff-isquiz').checked = !!f.isQuiz;
-  document.getElementById('ff-multistep').checked = !!f.multiStep;
+  document.getElementById('ff-multistep').checked = !!f.multiStep && !f.branching;
+  document.getElementById('ff-branching').checked = !!f.branching;
+  document.getElementById('ff-multistep').disabled = !!f.branching;
+  ffBranching = !!f.branching;
   ffIsQuiz = !!f.isQuiz;
   document.getElementById('ff-duration-wrap').style.display = ffIsQuiz ? 'block' : 'none';
   document.getElementById('ff-duration').value = f.duration || '';
@@ -189,7 +203,43 @@ function removeFormFieldRow(fid) {
   const hasContent = (f.label || '').trim() || (f.options || []).some(o => o && !/^Option \d+$/.test(o));
   if(hasContent && !confirm('Delete this ' + (f.type === 'section' ? 'section' : 'question') + '?')) return;
   ffFields = ffFields.filter(x => x.id !== fid);
+  if(f.type === 'section') ffCleanRouting();
   renderFieldRows();
+}
+
+/* Keep routing data valid: a route / "after section" may only point to '__submit' or to
+   an existing Section that comes AFTER the question / section (so a form can never loop). */
+function ffCleanRouting() {
+  const secIdx = {};
+  ffFields.forEach((x, i) => { if(x.type === 'section') secIdx[x.id] = i; });
+  const ok = (t, fromIdx) => t === '__submit' || (secIdx[t] != null && secIdx[t] > fromIdx);
+  ffFields.forEach((x, i) => {
+    if(x.type === 'section') {
+      if(x.after && !ok(x.after, i)) delete x.after;
+      if(!x.after) delete x.after;
+      return;
+    }
+    if(x.routes) {
+      const opts = x.options || [];
+      const clean = {};
+      Object.keys(x.routes).forEach(k => { if(opts.includes(k) && x.routes[k] && ok(x.routes[k], i)) clean[k] = x.routes[k]; });
+      if(['mcq', 'checkbox', 'dropdown'].includes(x.type) && Object.keys(clean).length) x.routes = clean; else delete x.routes;
+    }
+  });
+}
+
+function setFieldRoute(fid, oi, value) {
+  const f = ffFields.find(x => x.id === fid);
+  if(!f) return;
+  const key = (f.options || [])[oi];
+  f.routes = f.routes || {};
+  if(value) f.routes[key] = value; else delete f.routes[key];
+}
+
+function setSectionAfter(fid, value) {
+  const f = ffFields.find(x => x.id === fid);
+  if(!f) return;
+  if(value) f.after = value; else delete f.after;
 }
 
 function moveFieldRow(fid, dir) {
@@ -231,6 +281,7 @@ function updateFieldProp(fid, prop, value) {
   const f = ffFields.find(x => x.id === fid);
   if(!f) return;
   f[prop] = value;
+  if(prop === 'type' && !['mcq', 'checkbox', 'dropdown'].includes(value)) delete f.routes;
   if(prop === 'type' && ['mcq', 'checkbox', 'dropdown'].includes(value) && (!f.options || !f.options.length)) {
     f.options = ['Option 1'];
     renderFieldRows();
@@ -252,6 +303,8 @@ function updateFieldOption(fid, idx, value) {
   if(!f) return;
   const oldVal = f.options[idx];
   f.options[idx] = value;
+  // keep this option's route attached to it after a rename
+  if(f.routes && oldVal !== value && f.routes[oldVal] !== undefined) { f.routes[value] = f.routes[oldVal]; delete f.routes[oldVal]; }
   // Keep correct-answer references pointing at the right option after a text edit.
   if(f.correctAnswer === oldVal) f.correctAnswer = value;
   if(Array.isArray(f.correctAnswers)) {
@@ -265,6 +318,7 @@ function removeFieldOption(fid, idx) {
   if(!f) return;
   const removedVal = f.options[idx];
   f.options.splice(idx, 1);
+  if(f.routes) delete f.routes[removedVal];
   if(f.correctAnswer === removedVal) f.correctAnswer = '';
   if(Array.isArray(f.correctAnswers)) f.correctAnswers = f.correctAnswers.filter(v => v !== removedVal);
   renderFieldRows();
@@ -283,6 +337,40 @@ function toggleFieldCorrectMulti(fid, value, checked) {
   f.correctAnswers = f.correctAnswers || [];
   if(checked) { if(!f.correctAnswers.includes(value)) f.correctAnswers.push(value); }
   else { f.correctAnswers = f.correctAnswers.filter(v => v !== value); }
+}
+
+/* Sections that come after field index i (valid routing targets), numbered like the builder shows them. */
+function ffSectionsAfter(i) {
+  let n = 0;
+  const out = [];
+  ffFields.forEach((x, j) => {
+    if(x.type !== 'section') return;
+    n++;
+    if(j > i) out.push({ id: x.id, label: `§${n} ${(x.label || '(untitled)').replace(/</g, '&lt;')}` });
+  });
+  return out;
+}
+
+function ffRoutingHtml(f, i) {
+  const targets = ffSectionsAfter(i);
+  const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const rows = (f.options || []).map((opt, oi) => {
+    const cur = (f.routes || {})[opt] || '';
+    return `<div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+      <span style="flex:1 1 110px;font-size:.82rem;min-width:90px;">${f.type === 'checkbox' ? '☐' : '○'} ${esc(opt) || '(empty)'}</span>
+      <span style="color:var(--muted);">→</span>
+      <select class="fi" style="flex:2 1 170px;width:auto;" onchange="setFieldRoute('${f.id}', ${oi}, this.value)">
+        <option value="" ${!cur ? 'selected' : ''}>কোনো Routing নেই (সাধারণ ক্রম)</option>
+        ${targets.map(t => `<option value="${t.id}" ${cur === t.id ? 'selected' : ''}>Go to ${t.label}</option>`).join('')}
+        <option value="__submit" ${cur === '__submit' ? 'selected' : ''}>✅ ফর্ম Submit করবে</option>
+      </select>
+    </div>`;
+  }).join('');
+  return `<div style="margin-top:12px;padding:10px 12px;border:1px dashed var(--blue-br);border-radius:10px;">
+    <div style="font-weight:700;font-size:.82rem;">🔀 উত্তর অনুযায়ী Section-এ যান</div>
+    <p style="font-size:.68rem;color:var(--muted);margin:3px 0 0;">${f.type === 'checkbox' ? 'একাধিক অপশনে টিক দিলে নির্বাচিত সবগুলোর Section ক্রমানুযায়ী দেখাবে।' : 'নির্বাচিত অপশনের জন্য ঠিক করা Section-এ যাবে।'} শুধু এই প্রশ্নের পরের Section-এ যাওয়া যায়।${targets.length ? '' : ' (এই প্রশ্নের নিচে এখনো কোনো Section নেই — "+ Section here" দিয়ে যোগ করুন।)'}</p>
+    ${rows}
+  </div>`;
 }
 
 function renderFieldRows() {
@@ -317,7 +405,16 @@ function renderFieldRows() {
         <input class="fi" type="text" value="${(f.label || '').replace(/"/g, '&quot;')}"
           placeholder="Section title" onchange="updateFieldProp('${f.id}', 'label', this.value)" style="margin-bottom:8px;font-weight:700;">
         <textarea class="fi" placeholder="Optional description shown under the title" onchange="updateFieldProp('${f.id}', 'description', this.value)" style="min-height:50px;">${(f.description || '')}</textarea>
-        <p style="font-size:.7rem;color:var(--muted);margin-top:6px;">📄 This is just a heading — it doesn't collect an answer, only visually splits the form into parts.</p>
+        ${ffBranching ? `
+        <div class="fg" style="margin:10px 0 0;">
+          <label>➡️ এই Section-এর পর কী হবে?</label>
+          <select class="fi" onchange="setSectionAfter('${f.id}', this.value)">
+            <option value="" ${!f.after ? 'selected' : ''}>পরের Section-এ যাবে (সাধারণ ক্রম)</option>
+            <option value="__submit" ${f.after === '__submit' ? 'selected' : ''}>✅ ফর্ম Submit করবে</option>
+            ${ffSectionsAfter(i).map(s => `<option value="${s.id}" ${f.after === s.id ? 'selected' : ''}>→ ${s.label}</option>`).join('')}
+          </select>
+          <p style="font-size:.68rem;color:var(--muted);margin-top:4px;">যেমন Segment-এর তথ্যের Section-এ "Submit করবে" দিন। অন্য Section থেকে একাধিক Section-এ যেতে হলে ওই প্রশ্নের Routing অনুযায়ী ক্রমানুযায়ী আসবে।</p>
+        </div>` : `<p style="font-size:.7rem;color:var(--muted);margin-top:6px;">📄 This is just a heading — it doesn't collect an answer, only visually splits the form into parts.</p>`}
       </div>${insertBar(f)}`;
     }
 
@@ -347,6 +444,7 @@ function renderFieldRows() {
         }).join('')}
         <button class="qf-addopt" onclick="addFieldOption('${f.id}')">+ Add Option</button>
         ${gradable ? `<p style="font-size:.7rem;color:var(--muted);margin-top:6px;">✅ Tick/select the correct answer${f.type === 'checkbox' ? '(s)' : ''} above.</p>` : ''}
+        ${ffBranching ? ffRoutingHtml(f, i) : ''}
       </div>` : (f.type === 'file'
         ? `<p style="font-size:.72rem;color:var(--muted);margin-top:4px;">📎 Respondents can upload one image (photo, screenshot, scanned doc as an image). PDFs/docs aren't supported — only image files.</p>`
         : (ffIsQuiz ? `<p style="font-size:.72rem;color:var(--muted);margin-top:4px;">This is a short/paragraph answer — it won't be auto-scored.</p>` : ''));
@@ -413,8 +511,13 @@ async function saveCustomForm() {
     }
   }
 
-  const multiStep = document.getElementById('ff-multistep').checked;
-  const formData = { multiStep, title, description, status, isQuiz, duration, startAt, endAt, closedMessage, thankYouTitle, thankYouMessage, fields: ffFields };
+  const branching = document.getElementById('ff-branching').checked;
+  const multiStep = !branching && document.getElementById('ff-multistep').checked;
+  if(branching) {
+    ffCleanRouting();
+    if(!ffFields.some(f => f.type === 'section')) return toast("Section routing needs at least one Section — add one with “+ Section”.", true);
+  }
+  const formData = { multiStep, branching, title, description, status, isQuiz, duration, startAt, endAt, closedMessage, thankYouTitle, thankYouMessage, fields: ffFields };
   if(!eid) { formData.ownerUid = faUser ? faUser.uid : ''; formData.ownerEmail = faUser ? (faUser.email || '') : ''; formData.editors = []; formData.editorCodes = []; }
   const result = eid ? await updateCustomForm(eid, formData) : await addCustomForm(formData);
 

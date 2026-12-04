@@ -269,11 +269,13 @@ function renderPfFields() {
     }
     return `
       <div class="pf-card" data-field="${f.id}">
-        <div class="pf-q-label">${qNum}. ${linkify(f.label)}${req}</div>
+        <div class="pf-q-label">${pfForm.branching ? '' : qNum + '. '}${linkify(f.label)}${req}</div>
         ${control}
         <div class="pf-err" id="pf-err-${f.id}">This question is required.</div>
       </div>`;
   });
+  pfBranch = !!pfForm.branching; pfPath = []; pfPages = [];
+  if(pfBranch) { pfRenderBranching(wrap, pfParts); return; }
   if(!pfForm.multiStep) { wrap.innerHTML = pfParts.join(''); pfSteps = 0; return; }
   // multi-step: every Section Heading starts a new page
   const groups = [[]];
@@ -289,6 +291,85 @@ function renderPfFields() {
   pfShowStep();
 }
 
+/* ===== Section routing ("Go to section based on answer") =====
+   Every Section Heading is a page. A Multiple Choice / Dropdown / Checkbox answer can send the
+   participant to another (later) Section; with Checkboxes every ticked option's Section is shown,
+   one after another in form order. A Section's own "after" setting (next / submit / another
+   later Section) applies when nothing else is queued. Only pages actually visited are validated
+   and saved with answers; skipped questions are saved empty. */
+let pfBranch = false, pfPages = [], pfSecIdx = {}, pfPath = [];
+
+function pfRenderBranching(wrap, pfParts) {
+  const pages = [];
+  let cur = null;
+  (pfForm.fields || []).forEach((fl, i) => {
+    if(fl.type === 'section') { cur = { sec: fl, parts: [pfParts[i]], fields: [] }; pages.push(cur); }
+    else {
+      if(!cur) { cur = { sec: null, parts: [], fields: [] }; pages.push(cur); }
+      cur.parts.push(pfParts[i]); cur.fields.push(fl);
+    }
+  });
+  pfPages = pages;
+  pfSecIdx = {};
+  pages.forEach((pg, i) => { if(pg.sec) pfSecIdx[pg.sec.id] = i; });
+  pfPath = [{ p: 0, q: [] }];
+  wrap.innerHTML = '<div id="pf-prog" class="pf-prog"></div>' +
+    pages.map((pg, i) => `<div class="pf-step" data-step="${i}" style="display:none">${pg.parts.join('')}</div>`).join('') +
+    `<div class="pf-nav"><button type="button" class="pf-navbtn" id="pf-back" onclick="pfGo(-1)">← Back</button><button type="button" class="pf-navbtn pf-primary" id="pf-next" onclick="pfGo(1)">Next →</button></div>`;
+  wrap.onchange = () => pfShowB(true);
+  pfShowB(false);
+}
+
+// What happens after the current page? { finish:true } or { page, queue }
+function pfEval() {
+  const st = pfPath[pfPath.length - 1];
+  const page = pfPages[st.p];
+  const targets = [];
+  let routed = false, submit = false;
+  page.fields.forEach(f => {
+    if(!f.routes || !['mcq', 'dropdown', 'checkbox'].includes(f.type)) return;
+    const val = getPfFieldValue(f);
+    (Array.isArray(val) ? val : (val ? [val] : [])).forEach(v => {
+      const t = f.routes[v];
+      if(!t) return;
+      routed = true;
+      if(t === '__submit') submit = true;
+      else { const idx = pfSecIdx[t]; if(idx != null && idx > st.p && !targets.includes(idx)) targets.push(idx); }
+    });
+  });
+  targets.sort((a, b) => a - b);
+  let queue = st.q.slice();
+  if(routed) {
+    queue = submit ? targets.concat(['S']) : targets.concat(queue.filter(x => x !== 'S' && !targets.includes(x)));
+  }
+  if(queue.length) {
+    if(queue[0] === 'S') return { finish: true };
+    return { page: queue[0], queue: queue.slice(1) };
+  }
+  const a = page.sec && page.sec.after;
+  if(a === '__submit') return { finish: true };
+  if(a && pfSecIdx[a] != null && pfSecIdx[a] > st.p) return { page: pfSecIdx[a], queue: [] };
+  return st.p + 1 >= pfPages.length ? { finish: true } : { page: st.p + 1, queue: [] };
+}
+
+function pfShowB(keepScroll) {
+  const st = pfPath[pfPath.length - 1];
+  document.querySelectorAll('.pf-step').forEach(s => { s.style.display = (+s.dataset.step === st.p) ? '' : 'none'; });
+  const fin = pfEval().finish === true;
+  document.getElementById('pf-back').style.visibility = pfPath.length > 1 ? 'visible' : 'hidden';
+  document.getElementById('pf-next').style.display = fin ? 'none' : '';
+  document.getElementById('pf-submit-btn').style.display = fin ? '' : 'none';
+  document.getElementById('pf-prog').innerHTML = `<div style="font-size:.8rem;color:var(--muted);margin-bottom:10px;">Step ${pfPath.length}</div>`;
+  if(!keepScroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// ids of the questions on pages the participant actually went through
+function pfVisitedIds() {
+  const ids = new Set();
+  pfPath.forEach(s => pfPages[s.p].fields.forEach(f => ids.add(f.id)));
+  return ids;
+}
+
 let pfSteps = 0, pfStep = 0, pfStepIds = [];
 function pfShowStep() {
   document.querySelectorAll('.pf-step').forEach(s => { s.style.display = (+s.dataset.step === pfStep) ? '' : 'none'; });
@@ -301,6 +382,24 @@ function pfShowStep() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function pfGo(d) {
+  if(pfBranch) {
+    if(d > 0) {
+      let bad = false;
+      pfPages[pfPath[pfPath.length - 1].p].fields.forEach(f => {
+        const val = getPfFieldValue(f);
+        const empty = Array.isArray(val) ? !val.length : !val;
+        const er = document.getElementById('pf-err-' + f.id);
+        if(f.required && empty) { er.classList.add('show'); bad = true; } else er.classList.remove('show');
+      });
+      if(bad) return toast('Please answer all required questions.', true);
+      const r = pfEval();
+      if(r.finish) return;
+      pfPath.push({ p: r.page, q: r.queue });
+    } else if(pfPath.length > 1) {
+      pfPath.pop();
+    }
+    return pfShowB(false);
+  }
   if(d > 0) {
     let bad = false;
     (pfForm.fields || []).filter(f => pfStepIds[pfStep].includes(f.id)).forEach(f => {
@@ -375,6 +474,7 @@ function gradePfSubmission(answers) {
   (pfForm.fields || []).forEach(f => {
     const gradable = ['mcq', 'dropdown', 'checkbox'].includes(f.type);
     if(!gradable) return;
+    if(pfBranch && !pfVisitedIds().has(f.id)) return; // never shown to this participant
     const pts = f.points ?? 1;
     totalPossible += pts;
     const given = answers[f.id];
@@ -400,8 +500,10 @@ async function submitCustomForm() {
   const answers = {};
   let hasError = false;
 
+  const visited = pfBranch ? pfVisitedIds() : null;
   (pfForm.fields || []).forEach(f => {
     if(f.type === 'section') return;
+    if(visited && !visited.has(f.id)) { answers[f.id] = f.type === 'checkbox' ? [] : ''; return; } // skipped by routing
     const val = getPfFieldValue(f);
     const isEmpty = Array.isArray(val) ? val.length === 0 : !val;
     const errEl = document.getElementById(`pf-err-${f.id}`);

@@ -75,13 +75,13 @@ function closeFM(id) { document.getElementById(id)?.classList.remove('open'); }
 
 /*===== FIELD TYPE LABELS =====*/
 const FIELD_TYPES = {
-  short: 'Short Text',
-  paragraph: 'Paragraph',
-  mcq: 'Multiple Choice',
-  checkbox: 'Checkboxes',
-  dropdown: 'Dropdown',
-  file: '📎 File Upload (Image)',
-  section: '— Section Heading —'
+  short: 'ছোট লেখা (এক লাইন)',
+  paragraph: 'বড় লেখা (Paragraph)',
+  mcq: 'একটি বাছাই (Multiple Choice)',
+  checkbox: 'একাধিক বাছাই (Checkbox)',
+  dropdown: 'ড্রপডাউন তালিকা',
+  file: '📎 ছবি আপলোড',
+  section: '📄 নতুন পেজ (Section)'
 };
 
 let ffFields = []; // working list of fields while the builder modal is open
@@ -353,24 +353,69 @@ function ffSectionsAfter(i) {
 
 function ffRoutingHtml(f, i) {
   const targets = ffSectionsAfter(i);
-  const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const esc = x => String(x || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const count = Object.keys(f.routes || {}).length;
   const rows = (f.options || []).map((opt, oi) => {
     const cur = (f.routes || {})[opt] || '';
-    return `<div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
-      <span style="flex:1 1 110px;font-size:.82rem;min-width:90px;">${f.type === 'checkbox' ? '☐' : '○'} ${esc(opt) || '(empty)'}</span>
-      <span style="color:var(--muted);">→</span>
-      <select class="fi" style="flex:2 1 170px;width:auto;" onchange="setFieldRoute('${f.id}', ${oi}, this.value)">
-        <option value="" ${!cur ? 'selected' : ''}>কোনো Routing নেই (সাধারণ ক্রম)</option>
-        ${targets.map(t => `<option value="${t.id}" ${cur === t.id ? 'selected' : ''}>Go to ${t.label}</option>`).join('')}
-        <option value="__submit" ${cur === '__submit' ? 'selected' : ''}>✅ ফর্ম Submit করবে</option>
+    return `<div style="margin-top:10px;">
+      <div style="font-size:.84rem;font-weight:600;">${f.type === 'checkbox' ? '☑' : '◉'} যদি "${esc(opt) || '(খালি)'}" বাছে</div>
+      <select class="fi" style="margin-top:4px;" onchange="setFieldRoute('${f.id}', ${oi}, this.value)">
+        <option value="" ${!cur ? 'selected' : ''}>→ কিছু না (সাধারণ ক্রমে চলবে)</option>
+        ${targets.map(t => `<option value="${t.id}" ${cur === t.id ? 'selected' : ''}>→ ${t.label} পেজে যাবে</option>`).join('')}
+        <option value="__submit" ${cur === '__submit' ? 'selected' : ''}>→ ✅ সরাসরি Submit হবে</option>
       </select>
     </div>`;
   }).join('');
-  return `<div style="margin-top:12px;padding:10px 12px;border:1px dashed var(--blue-br);border-radius:10px;">
-    <div style="font-weight:700;font-size:.82rem;">🔀 উত্তর অনুযায়ী Section-এ যান</div>
-    <p style="font-size:.68rem;color:var(--muted);margin:3px 0 0;">${f.type === 'checkbox' ? 'একাধিক অপশনে টিক দিলে নির্বাচিত সবগুলোর Section ক্রমানুযায়ী দেখাবে।' : 'নির্বাচিত অপশনের জন্য ঠিক করা Section-এ যাবে।'} শুধু এই প্রশ্নের পরের Section-এ যাওয়া যায়।${targets.length ? '' : ' (এই প্রশ্নের নিচে এখনো কোনো Section নেই — "+ Section here" দিয়ে যোগ করুন।)'}</p>
+  return `<details ${count ? 'open' : ''} style="margin-top:12px;padding:10px 12px;border:1px dashed var(--blue-br);border-radius:10px;">
+    <summary style="cursor:pointer;font-weight:700;font-size:.85rem;">🔀 উত্তর অনুযায়ী পেজ ঠিক করুন ${count ? `<span style="color:#34d399;">(${count}টি সেট করা)</span>` : ''}</summary>
+    <p style="font-size:.72rem;color:var(--muted);margin:6px 0 0;">${f.type === 'checkbox' ? 'যতগুলো অপশনে টিক দেবে, সবগুলোর পেজ একটার পর একটা দেখাবে।' : 'যে অপশন বাছবে, ওই পেজে যাবে।'}${targets.length ? '' : ' <b>আগে এই প্রশ্নের নিচে একটা Section (পেজ) যোগ করুন — তারপর এখানে দেখা যাবে।</b>'}</p>
+    ${targets.length ? rows : ''}
+  </details>`;
+}
+
+/* A plain-language map of the whole form: which page has what and where each answer leads. */
+function ffMapHtml() {
+  const esc = x => String(x || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const secNo = {};
+  let n = 0;
+  ffFields.forEach(x => { if(x.type === 'section') secNo[x.id] = ++n; });
+  const name = id => id === '__submit' ? '✅ Submit' : `§${secNo[id]} ${esc((ffFields.find(x => x.id === id) || {}).label || '')}`;
+  const pages = [];
+  let cur = null;
+  ffFields.forEach(x => {
+    if(x.type === 'section') { cur = { title: `§${secNo[x.id]} ${esc(x.label || '(নাম নেই)')}`, sec: x, qs: [] }; pages.push(cur); }
+    else { if(!cur) { cur = { title: 'শুরুর পেজ', sec: null, qs: [] }; pages.push(cur); } cur.qs.push(x); }
+  });
+  const rows = pages.map((pg, pi) => {
+    const routes = pg.qs.filter(q => q.routes && Object.keys(q.routes).length).map(q =>
+      `<div style="margin-left:14px;color:var(--lblue);">🔀 "${esc(q.label)}": ` + Object.entries(q.routes).map(([k, v]) => `${esc(k)} → ${name(v)}`).join(' · ') + `</div>`).join('');
+    const after = pg.sec && pg.sec.after ? (pg.sec.after === '__submit' ? '✅ Submit' : name(pg.sec.after)) : (pi + 1 < pages.length ? 'পরের পেজ' : '✅ Submit');
+    return `<div style="margin-bottom:6px;"><b>📄 ${pg.title}</b> <span style="color:var(--muted);">(${pg.qs.length}টি প্রশ্ন)</span>${routes}<div style="margin-left:14px;color:var(--muted);">শেষে → ${after}</div></div>`;
+  }).join('');
+  return `<div style="background:var(--card2);border:1px solid var(--bdr2);border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:.78rem;line-height:1.5;">
+    <div style="font-weight:800;margin-bottom:6px;">🗺️ ফর্মের ম্যাপ (কোথায় কী হচ্ছে)</div>
+    <div style="color:var(--muted);margin-bottom:8px;">১) Section = আলাদা পেজ। ২) প্রশ্নের নিচে "🔀 উত্তর অনুযায়ী পেজ ঠিক করুন" খুলে প্রতিটি অপশনের পেজ বাছুন। ৩) প্রতিটি Section-এর নিচে "এই Section-এর পর কী হবে" ঠিক করুন। চাইলে ⚡ বাটনে Segment ফর্ম অটো হয়ে যাবে।</div>
     ${rows}
   </div>`;
+}
+
+/* One-click setup: a "choose segments" checkbox question + one info page per segment. */
+function ffSegmentWizard() {
+  const q = prompt('প্রশ্নের লেখা কী হবে?', 'কোন Segment-এ অংশ নেবেন?');
+  if(q === null) return;
+  const segsRaw = prompt('Segment-গুলোর নাম কমা (,) দিয়ে লিখুন', 'Segment A, Segment B, Segment C');
+  if(segsRaw === null) return;
+  const segs = [...new Set(segsRaw.split(',').map(s => s.trim()).filter(Boolean))];
+  if(segs.length < 2) return toast('কমপক্ষে ২টা Segment লিখুন।', true);
+  const qf = Object.assign(newField('question'), { type: 'checkbox', label: (q || '').trim() || 'কোন Segment-এ অংশ নেবেন?', required: true, options: segs, routes: {} });
+  const secs = segs.map(sg => Object.assign(newField('section'), { label: sg + ' — তথ্য', description: 'এখানে ' + sg + '-এর বার্তা, নির্দেশনা ও Group Link লিখুন।', after: '__submit' }));
+  segs.forEach((sg, i) => { qf.routes[sg] = secs[i].id; });
+  // drop a lone empty starter question so the form is not left with a blank row
+  if(ffFields.length === 1 && ffFields[0].type !== 'section' && !(ffFields[0].label || '').trim()) ffFields = [];
+  ffFields.push(qf, ...secs);
+  document.getElementById('ff-branching').checked = true;
+  onToggleBranching(true);
+  toast('✅ তৈরি হয়েছে — প্রতিটি Segment পেজে মেসেজ ও Group Link লিখুন।');
 }
 
 function renderFieldRows() {
@@ -383,28 +428,31 @@ function renderFieldRows() {
       <button type="button" class="qf-tbtn" title="Move down" ${i === ffFields.length - 1 ? 'disabled' : ''} onclick="moveFieldRow('${f.id}', 1)">▼</button>
       <button type="button" class="qf-tbtn" title="Duplicate" onclick="duplicateFieldRow('${f.id}')">⧉</button>
     </span>
-    <button type="button" class="qf-qdel" onclick="removeFormFieldRow('${f.id}')">Delete</button>`;
+    <button type="button" class="qf-qdel" onclick="removeFormFieldRow('${f.id}')">🗑 মুছুন</button>`;
   const insertBar = f => `
     <div class="qf-insert">
-      <button type="button" onclick="addFormFieldRow('question','${f.id}')">+ Question here</button>
-      <button type="button" onclick="addFormFieldRow('section','${f.id}')">+ Section here</button>
+      <button type="button" onclick="addFormFieldRow('question','${f.id}')">+ প্রশ্ন এখানে</button>
+      <button type="button" onclick="addFormFieldRow('section','${f.id}')">+ পেজ এখানে</button>
     </div>`;
-  wrap.innerHTML = ffFields.map((f, i) => {
+  let pageNo = 0;
+  const band = (title, color) => ffBranching ? `<div style="margin:16px 0 6px;padding:6px 12px;border-radius:8px;background:${color};font-weight:800;font-size:.8rem;">📄 পেজ ${++pageNo} — ${title}</div>` : '';
+  wrap.innerHTML = (ffBranching ? ffMapHtml() : '') + ffFields.map((f, i) => {
+    const startBand = (i === 0 && f.type !== 'section') ? band('শুরু', 'rgba(59,130,246,.18)') : '';
     if(f.type === 'section') {
       secNum++;
-      return `
+      return band('§' + secNum + ' ' + ((f.label || '(নাম নেই)').replace(/</g, '&lt;')), 'rgba(34,197,94,.18)') + `
       <div class="qf-qrow" data-fid="${f.id}" ${dragAttrs(f)} style="border-left:3px solid var(--blue-br);">
         <div class="qf-qrow-head">
           <span class="qf-grip" title="Drag to move" onmousedown="this.closest('.qf-qrow').draggable=true" onmouseup="this.closest('.qf-qrow').draggable=false" ontouchstart="">⠿</span>
-          <span class="qf-qnum">§ Section ${secNum}</span>
+          <span class="qf-qnum">📄 পেজ §${secNum}</span>
           <select class="fi" style="width:auto;" onchange="updateFieldProp('${f.id}', 'type', this.value)">
             ${Object.entries(FIELD_TYPES).map(([val, lbl]) => `<option value="${val}" ${f.type === val ? 'selected' : ''}>${lbl}</option>`).join('')}
           </select>
           ${rowTools(f, i)}
         </div>
         <input class="fi" type="text" value="${(f.label || '').replace(/"/g, '&quot;')}"
-          placeholder="Section title" onchange="updateFieldProp('${f.id}', 'label', this.value)" style="margin-bottom:8px;font-weight:700;">
-        <textarea class="fi" placeholder="Optional description shown under the title" onchange="updateFieldProp('${f.id}', 'description', this.value)" style="min-height:50px;">${(f.description || '')}</textarea>
+          placeholder="পেজের শিরোনাম (যেমন: Segment A-এর তথ্য)" onchange="updateFieldProp('${f.id}', 'label', this.value)" style="margin-bottom:8px;font-weight:700;">
+        <textarea class="fi" placeholder="শিরোনামের নিচে দেখানোর লেখা — মেসেজ, নির্দেশনা বা Group Link (ঐচ্ছিক)" onchange="updateFieldProp('${f.id}', 'description', this.value)" style="min-height:50px;">${(f.description || '')}</textarea>
         ${ffBranching ? `
         <div class="fg" style="margin:10px 0 0;">
           <label>➡️ এই Section-এর পর কী হবে?</label>
@@ -414,7 +462,7 @@ function renderFieldRows() {
             ${ffSectionsAfter(i).map(s => `<option value="${s.id}" ${f.after === s.id ? 'selected' : ''}>→ ${s.label}</option>`).join('')}
           </select>
           <p style="font-size:.68rem;color:var(--muted);margin-top:4px;">যেমন Segment-এর তথ্যের Section-এ "Submit করবে" দিন। অন্য Section থেকে একাধিক Section-এ যেতে হলে ওই প্রশ্নের Routing অনুযায়ী ক্রমানুযায়ী আসবে।</p>
-        </div>` : `<p style="font-size:.7rem;color:var(--muted);margin-top:6px;">📄 This is just a heading — it doesn't collect an answer, only visually splits the form into parts.</p>`}
+        </div>` : `<p style="font-size:.7rem;color:var(--muted);margin-top:6px;">📄 এটা শুধু শিরোনাম — এখানে কারো উত্তর নেওয়া হয় না। ফর্মকে ভাগ করে দেখায়। (চাইলে "ধাপ ৩ — ফর্ম কীভাবে চলবে" থেকে আলাদা পেজ চালু করুন।)</p>`}
       </div>${insertBar(f)}`;
     }
 
@@ -442,36 +490,36 @@ function renderFieldRows() {
             <button class="qf-opt-del" onclick="removeFieldOption('${f.id}', ${oi})">✕</button>
           </div>`;
         }).join('')}
-        <button class="qf-addopt" onclick="addFieldOption('${f.id}')">+ Add Option</button>
-        ${gradable ? `<p style="font-size:.7rem;color:var(--muted);margin-top:6px;">✅ Tick/select the correct answer${f.type === 'checkbox' ? '(s)' : ''} above.</p>` : ''}
+        <button class="qf-addopt" onclick="addFieldOption('${f.id}')">+ অপশন যোগ করুন</button>
+        ${gradable ? `<p style="font-size:.7rem;color:var(--muted);margin-top:6px;">✅ সঠিক উত্তরের পাশের ${f.type === 'checkbox' ? 'বক্সে টিক দিন (একাধিক হতে পারে)' : 'গোল বোতামটি চাপুন'}।</p>` : ''}
         ${ffBranching ? ffRoutingHtml(f, i) : ''}
       </div>` : (f.type === 'file'
-        ? `<p style="font-size:.72rem;color:var(--muted);margin-top:4px;">📎 Respondents can upload one image (photo, screenshot, scanned doc as an image). PDFs/docs aren't supported — only image files.</p>`
+        ? `<p style="font-size:.72rem;color:var(--muted);margin-top:4px;">📎 অংশগ্রহণকারী একটি ছবি (ফটো/স্ক্রিনশট) আপলোড করতে পারবে। PDF বা ডক চলবে না।</p>`
         : (ffIsQuiz ? `<p style="font-size:.72rem;color:var(--muted);margin-top:4px;">This is a short/paragraph answer — it won't be auto-scored.</p>` : ''));
 
     const pointsHtml = gradable ? `
       <div class="fg" style="max-width:120px;margin-top:10px;margin-bottom:0;">
-        <label>Points</label>
+        <label>নম্বর</label>
         <input class="fi" type="number" min="0" value="${f.points ?? 1}" onchange="updateFieldProp('${f.id}', 'points', parseFloat(this.value) || 0)">
       </div>` : '';
 
-    return `
+    return startBand + `
       <div class="qf-qrow" data-fid="${f.id}" ${dragAttrs(f)}>
         <div class="qf-qrow-head">
           <span class="qf-grip" title="Drag to move" onmousedown="this.closest('.qf-qrow').draggable=true" onmouseup="this.closest('.qf-qrow').draggable=false">⠿</span>
-          <span class="qf-qnum">Q${qNum}</span>
+          <span class="qf-qnum">প্রশ্ন ${qNum}</span>
           <select class="fi" style="width:auto;" onchange="updateFieldProp('${f.id}', 'type', this.value)">
             ${Object.entries(FIELD_TYPES).map(([val, lbl]) => `<option value="${val}" ${f.type === val ? 'selected' : ''}>${lbl}</option>`).join('')}
           </select>
           ${rowTools(f, i)}
         </div>
         <input class="fi" type="text" value="${(f.label || '').replace(/"/g, '&quot;')}"
-          placeholder="Question text" onchange="updateFieldProp('${f.id}', 'label', this.value)" style="margin-bottom:8px;">
+          placeholder="প্রশ্নটি লিখুন" onchange="updateFieldProp('${f.id}', 'label', this.value)" style="margin-bottom:8px;">
         ${optionsHtml}
         ${pointsHtml}
         <div class="chk-wrap">
           <input type="checkbox" id="req-${f.id}" ${f.required ? 'checked' : ''} onchange="updateFieldProp('${f.id}', 'required', this.checked)">
-          <label for="req-${f.id}">Required question</label>
+          <label for="req-${f.id}">✱ উত্তর দেওয়া বাধ্যতামূলক</label>
         </div>
       </div>${insertBar(f)}`;
   }).join('');
@@ -494,20 +542,20 @@ async function saveCustomForm() {
   const thankYouTitle = document.getElementById('ff-thankyoutitle').value.trim();
   const thankYouMessage = document.getElementById('ff-thankyoumsg').value.trim();
 
-  if(!title) return toast("Form title is required!", true);
-  if(startAt && endAt && endAt <= startAt) return toast("Closing time must be after opening time!", true);
-  if(!ffFields.length) return toast("Add at least one question!", true);
-  if(!ffFields.some(f => f.type !== 'section')) return toast("Add at least one real question (not just a section heading)!", true);
+  if(!title) return toast("ফর্মের নাম লিখুন!", true);
+  if(startAt && endAt && endAt <= startAt) return toast("বন্ধ হওয়ার সময় খোলার সময়ের পরে হতে হবে!", true);
+  if(!ffFields.length) return toast("কমপক্ষে একটি প্রশ্ন যোগ করুন!", true);
+  if(!ffFields.some(f => f.type !== 'section')) return toast("কমপক্ষে একটি আসল প্রশ্ন দিন (শুধু পেজের শিরোনাম হলে হবে না)!", true);
   for(const f of ffFields) {
-    if(!f.label.trim()) return toast("Every question needs text!", true);
+    if(!f.label.trim()) return toast("প্রতিটি প্রশ্নের লেখা দিতে হবে!", true);
     if(['mcq', 'checkbox', 'dropdown'].includes(f.type) && (!f.options || f.options.filter(o => o.trim()).length < 2)) {
-      return toast(`"${f.label}" needs at least 2 options!`, true);
+      return toast(`"${f.label}" — কমপক্ষে ২টি অপশন দিন!`, true);
     }
     if(isQuiz && ['mcq', 'dropdown'].includes(f.type) && !f.correctAnswer) {
-      return toast(`Mark the correct answer for "${f.label}"!`, true);
+      return toast(`"${f.label}" — সঠিক উত্তর ঠিক করুন!`, true);
     }
     if(isQuiz && f.type === 'checkbox' && (!f.correctAnswers || !f.correctAnswers.length)) {
-      return toast(`Mark at least one correct answer for "${f.label}"!`, true);
+      return toast(`"${f.label}" — কমপক্ষে একটি সঠিক উত্তরে টিক দিন!`, true);
     }
   }
 
@@ -515,7 +563,7 @@ async function saveCustomForm() {
   const multiStep = !branching && document.getElementById('ff-multistep').checked;
   if(branching) {
     ffCleanRouting();
-    if(!ffFields.some(f => f.type === 'section')) return toast("Section routing needs at least one Section — add one with “+ Section”.", true);
+    if(!ffFields.some(f => f.type === 'section')) return toast("পেজ অনুযায়ী যাওয়ার জন্য কমপক্ষে একটি পেজ (Section) যোগ করুন।", true);
   }
   const formData = { multiStep, branching, title, description, status, isQuiz, duration, startAt, endAt, closedMessage, thankYouTitle, thankYouMessage, fields: ffFields };
   if(!eid) { formData.ownerUid = faUser ? faUser.uid : ''; formData.ownerEmail = faUser ? (faUser.email || '') : ''; formData.editors = []; formData.editorCodes = []; }

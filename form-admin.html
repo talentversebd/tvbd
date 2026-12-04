@@ -183,67 +183,85 @@ select.fi{cursor:pointer}
     </div>
     <input type="hidden" id="ff-eid">
 
-    <div class="fg"><label>Form Title *</label><input class="fi" type="text" id="ff-title" placeholder="e.g. Volunteer Sign-up"></div>
-    <div class="fg"><label>Description</label><textarea class="fi" id="ff-desc" placeholder="Shown at the top of the form"></textarea></div>
-    <div class="fg"><label>Status</label>
+    <style>
+      .bs-step{font-weight:800;font-size:.95rem;margin:22px 0 10px;padding:8px 12px;border-radius:10px;background:rgba(59,130,246,.14);}
+      details.bs-more{border:1px solid var(--bdr);border-radius:12px;padding:4px 14px;margin:10px 0;background:var(--card2);}
+      details.bs-more>summary{cursor:pointer;font-weight:700;font-size:.9rem;padding:10px 0;}
+      details.bs-more .hint{font-size:.72rem;color:var(--muted);margin:-4px 0 12px;}
+      .bs-opt{display:flex;gap:10px;align-items:flex-start;margin-bottom:12px;}
+      .bs-opt input{margin-top:4px;flex-shrink:0;}
+      .bs-opt b{display:block;font-size:.88rem;}
+      .bs-opt span{font-size:.72rem;color:var(--muted);}
+      .fm-foot{position:sticky;bottom:0;background:var(--card,#0f172a);padding-top:12px;}
+    </style>
+
+    <div class="bs-step">ধাপ ১ — ফর্মের পরিচয়</div>
+    <div class="fg"><label>ফর্মের নাম *</label><input class="fi" type="text" id="ff-title" placeholder="যেমন: Volunteer Sign-up"></div>
+    <div class="fg"><label>ফর্মের উপরে কী লেখা দেখাবে (ঐচ্ছিক)</label><textarea class="fi" id="ff-desc" placeholder="ফর্মের উপরে দেখানো বার্তা"></textarea></div>
+    <div class="fg"><label>ফর্ম এখন চালু আছে?</label>
       <select class="fi" id="ff-status">
-        <option value="draft">Draft (not accepting responses)</option>
-        <option value="published">Published (open to the public)</option>
+        <option value="draft">না — Draft (আপাতত কেউ পূরণ করতে পারবে না)</option>
+        <option value="published">হ্যাঁ — Published (সবাই পূরণ করতে পারবে)</option>
       </select>
     </div>
-    <div class="chk-wrap" style="margin-bottom:15px;">
-      <input type="checkbox" id="ff-multistep">
-      <label for="ff-multistep">📄 Multi-step form (প্রতিটি "Section Heading" থেকে নতুন পেজ — Next / Back বাটন সহ)</label>
-    </div>
-    <div class="chk-wrap" style="margin-bottom:6px;">
-      <input type="checkbox" id="ff-branching" onchange="onToggleBranching(this.checked)">
-      <label for="ff-branching">🔀 Section routing — উত্তর অনুযায়ী Section-এ নিয়ে যান (Google Forms-এর "Go to section based on answer")</label>
-    </div>
-    <p style="font-size:.72rem;color:var(--muted);margin:0 0 15px 28px;">চালু করলে প্রতিটি "Section" একটি আলাদা পেজ হয়। Multiple Choice / Dropdown / Checkbox প্রশ্নের প্রতিটি অপশনের জন্য কোন Section-এ যাবে ঠিক করা যাবে। Checkbox-এ একাধিক টিক দিলে নির্বাচিত সবগুলোর Section ক্রমানুযায়ী দেখাবে। প্রতিটি Section-এর নিচে "এই Section-এর পর কী হবে" ঠিক করুন।</p>
-    <div class="chk-wrap" style="margin-bottom:15px;">
-      <input type="checkbox" id="ff-isquiz" onchange="onToggleQuizMode(this.checked)">
-      <label for="ff-isquiz">Make this a quiz (mark correct answers &amp; auto-score)</label>
-    </div>
-    <div class="fg" id="ff-duration-wrap" style="display:none;">
-      <label>Time Limit (minutes)</label>
-      <input class="fi" type="number" id="ff-duration" min="1" placeholder="Leave blank for no time limit">
-    </div>
-
-    <div class="f-row">
-      <div class="fg"><label>Opens At (optional)</label><input class="fi" type="datetime-local" id="ff-startat"></div>
-      <div class="fg"><label>Closes At (optional)</label><input class="fi" type="datetime-local" id="ff-endat"></div>
-    </div>
-    <div class="fg">
-      <label>Message when closed / not open yet</label>
-      <textarea class="fi" id="ff-closedmsg" placeholder="e.g. This form is no longer accepting responses. Thank you for your interest!"></textarea>
-    </div>
-    <p style="font-size:.72rem;color:var(--muted);margin:-8px 0 14px;">Leave the times blank for no schedule. The public link always works — before it opens or after it closes, visitors just see this message instead of the questions.</p>
-
-    <div class="f-row">
-      <div class="fg"><label>Confirmation Title</label><input class="fi" type="text" id="ff-thankyoutitle" placeholder="Response Submitted!"></div>
-      <div class="fg"><label>Confirmation Message</label><input class="fi" type="text" id="ff-thankyoumsg" placeholder="Thank you — your response has been recorded."></div>
-    </div>
-    <p style="font-size:.72rem;color:var(--muted);margin:-8px 0 14px;">Shown right after someone submits the form. Leave blank to use the defaults above.</p>
-
     <div id="ff-share-wrap" style="display:none;">
-      <label class="lbl" style="margin-bottom:6px;display:block;">Public Link</label>
+      <label class="lbl" style="margin-bottom:6px;display:block;">🔗 ফর্মের লিংক (এটা শেয়ার করুন)</label>
       <div class="share-box">
         <input type="text" id="ff-share-url" readonly>
         <button class="fc-btn" style="padding:6px 14px;" onclick="copyFormLink()">Copy</button>
       </div>
     </div>
 
-    <label class="lbl" style="margin:18px 0 8px;display:block;">Questions</label>
+    <div class="bs-step">ধাপ ২ — প্রশ্নগুলো লিখুন</div>
     <div id="ff-fields"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-      <button class="qf-addopt" onclick="addFormFieldRow('question')">+ Add Question</button>
-      <button class="qf-addopt" onclick="addFormFieldRow('section')">+ Add Section</button>
+      <button class="qf-addopt" onclick="addFormFieldRow('question')">➕ প্রশ্ন যোগ করুন</button>
+      <button class="qf-addopt" onclick="addFormFieldRow('section')">📄 নতুন পেজ (Section) যোগ করুন</button>
+      <button class="qf-addopt" onclick="ffSegmentWizard()" style="border-color:var(--blue-br);color:var(--blue-br);">⚡ Segment ফর্ম অটো বানান</button>
     </div>
-    <p style="font-size:.7rem;color:var(--muted);margin-top:8px;">💡 Use <b>+ Question here / + Section here</b> between rows to insert in the middle, ▲▼ or drag ⠿ to reorder, ⧉ to duplicate. Turn on “multi-step” to show each section as its own page.</p>
+    <p style="font-size:.7rem;color:var(--muted);margin-top:8px;">💡 প্রশ্নের মাঝে ঢোকাতে "প্রশ্ন এখানে / পেজ এখানে" বাটন (প্রতিটি প্রশ্নের নিচে হালকা দেখায়) চাপুন। ▲▼ বা ⠿ টেনে ক্রম বদলান, ⧉ দিয়ে কপি করুন।</p>
+
+    <div class="bs-step">ধাপ ৩ — ফর্ম কীভাবে চলবে? <span style="font-weight:400;font-size:.75rem;color:var(--muted);">(দরকার না হলে বাদ দিন — সব বন্ধ থাকলে ফর্ম সাধারণভাবে এক পেজে চলবে)</span></div>
+    <details class="bs-more">
+      <summary>📄 একাধিক পেজ / উত্তর অনুযায়ী পেজ (খুলুন)</summary>
+      <label class="bs-opt"><input type="checkbox" id="ff-multistep"><div><b>ধাপে ধাপে ফর্ম (Multi-step)</b><span>প্রতিটি "পেজ (Section)" থেকে নতুন পেজ শুরু হবে, Next / Back বাটন সহ।</span></div></label>
+      <label class="bs-opt"><input type="checkbox" id="ff-branching" onchange="onToggleBranching(this.checked)"><div><b>🔀 উত্তর অনুযায়ী পেজে যাওয়া (Section routing)</b><span>কেউ কোনো অপশন বাছলে সেই অপশনের নির্ধারিত পেজ দেখাবে। যেমন Segment A বাছলে শুধু A-এর তথ্য। Checkbox-এ একাধিক বাছলে সবগুলোর পেজ ক্রমানুযায়ী। সবচেয়ে সহজ: উপরের "⚡ Segment ফর্ম অটো বানান" বাটন।</span></div></label>
+    </details>
+
+    <details class="bs-more">
+      <summary>📝 কুইজ হিসেবে চালান / সময়সীমা (খুলুন)</summary>
+      <label class="bs-opt"><input type="checkbox" id="ff-isquiz" onchange="onToggleQuizMode(this.checked)"><div><b>এটা একটা কুইজ</b><span>প্রতিটি প্রশ্নে সঠিক উত্তর ঠিক করা যাবে, ফর্ম নিজে নম্বর দেবে।</span></div></label>
+      <div class="fg" id="ff-duration-wrap" style="display:none;">
+        <label>কুইজের সময় (মিনিট)</label>
+        <input class="fi" type="number" id="ff-duration" min="1" placeholder="ফাঁকা রাখলে সময়সীমা নেই">
+      </div>
+    </details>
+
+    <details class="bs-more">
+      <summary>⏰ কখন খুলবে / বন্ধ হবে (খুলুন)</summary>
+      <p class="hint">ফাঁকা রাখলে সবসময় খোলা থাকবে। সময়ের আগে বা পরে কেউ লিংকে ঢুকলে প্রশ্নের বদলে নিচের বার্তা দেখবে।</p>
+      <div class="f-row">
+        <div class="fg"><label>কখন খুলবে</label><input class="fi" type="datetime-local" id="ff-startat"></div>
+        <div class="fg"><label>কখন বন্ধ হবে</label><input class="fi" type="datetime-local" id="ff-endat"></div>
+      </div>
+      <div class="fg">
+        <label>বন্ধ থাকলে কী বার্তা দেখাবে</label>
+        <textarea class="fi" id="ff-closedmsg" placeholder="যেমন: এই ফর্মে আর জমা নেওয়া হচ্ছে না। ধন্যবাদ!"></textarea>
+      </div>
+    </details>
+
+    <details class="bs-more">
+      <summary>✅ জমা দেওয়ার পর কী বার্তা দেখাবে (খুলুন)</summary>
+      <p class="hint">ফাঁকা রাখলে স্বয়ংক্রিয় বার্তা দেখাবে।</p>
+      <div class="f-row">
+        <div class="fg"><label>বার্তার শিরোনাম</label><input class="fi" type="text" id="ff-thankyoutitle" placeholder="Response Submitted!"></div>
+        <div class="fg"><label>বার্তা</label><input class="fi" type="text" id="ff-thankyoumsg" placeholder="Thank you — your response has been recorded."></div>
+      </div>
+    </details>
 
     <div class="fm-foot">
-      <button class="fc-btn" onclick="closeFM('ffm')">Cancel</button>
-      <button class="fs-btn" onclick="saveCustomForm()">Save Form</button>
+      <button class="fc-btn" onclick="closeFM('ffm')">বাতিল</button>
+      <button class="fs-btn" onclick="saveCustomForm()">💾 ফর্ম সেভ করুন</button>
     </div>
   </div>
 </div>
@@ -266,7 +284,7 @@ select.fi{cursor:pointer}
 <script src="data.js?v=13"></script>
 <script src="admin-log.js"></script>
 <script src="admin-auth.js?v=2"></script>
-<script src="form-admin.js?v=5"></script>
+<script src="form-admin.js?v=6"></script>
 <script src="fx.js"></script>
 <script src="pwa.js"></script>
 </body>

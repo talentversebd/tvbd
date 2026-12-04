@@ -6,7 +6,7 @@ const DEFAULT_HOME = {
   b1: "Explore Olympiads",
   b2: "Learn More",
   odesc: "Discover upcoming olympiads and competitions designed to elevate your potential.",
-  s1n: "50+", s1l: "Olympiads Listed",
+  s1n: "10+", s1l: "Olympiads Listed",
   s2n: "10K+", s2l: "Students Reached",
   s3n: "64", s3l: "Districts Covered",
   quote: '"Every child in Bangladesh deserves to know about the opportunity that awaits their talent."',
@@ -1946,22 +1946,14 @@ async function submitVote(electionId, voter, selections) {
       electionId: electionId || 'default',
       name: voter.name, email: voter.email, phone: voter.phone, votedAt: Date.now()
     });
-    // A position can take several votes: one anonymous vote document per
-    // chosen candidate (sel.candidateIds). Old-style { candidateId } still works.
-    // No choice at all = one abstain document for that position.
     for(const sel of selections) {
-      let ids = Array.isArray(sel.candidateIds) ? sel.candidateIds : (sel.candidateId ? [sel.candidateId] : []);
-      ids = [...new Set(ids.filter(Boolean))];
-      if(!ids.length) ids = [null];
-      for(const cid of ids) {
-        batch.set(doc(collection(db, "election_votes")), {
-          electionId: electionId || 'default',
-          position: sel.position,
-          candidateId: cid || null,
-          abstain: !cid,
-          castAt: Date.now()
-        });
-      }
+      batch.set(doc(collection(db, "election_votes")), {
+        electionId: electionId || 'default',
+        position: sel.position,
+        candidateId: sel.candidateId || null,
+        abstain: !sel.candidateId,
+        castAt: Date.now()
+      });
     }
     try {
       await batch.commit();
@@ -1974,22 +1966,6 @@ async function submitVote(electionId, voter, selections) {
     }
 
     markLocalVoteAttempt(electionId);
-    // Confidential vote log (who chose whom). Readable ONLY by the main admin
-    // (see Rules: election_vote_log). Written separately and non-fatally so a
-    // missing Rule can never block someone from voting. Election Committee
-    // members only ever see the anonymous totals above.
-    try {
-      await window.firebaseFunctions.setDoc(doc(db, "election_vote_log", voterId), {
-        electionId: electionId || 'default',
-        name: voter.name, email: voter.email, phone: voter.phone,
-        choices: selections.map(sel => ({
-          position: String(sel.position || ''),
-          candidateIds: Array.isArray(sel.candidateIds) ? sel.candidateIds : (sel.candidateId ? [sel.candidateId] : []),
-          candidateNames: Array.isArray(sel.candidateNames) ? sel.candidateNames : []
-        })),
-        castAt: Date.now()
-      });
-    } catch(e) { console.warn("Vote log not saved:", e && e.code); }
     return { success:true };
   } catch(err) {
     console.error("Submit vote error:", err);
@@ -2030,37 +2006,14 @@ async function loadElectionVoters() {
 }
 function getElectionVoters() { return cache.electionVoters || []; }
 
-// MAIN ADMIN ONLY (Rules block everyone else): who voted for whom.
-async function loadElectionVoteLog() {
-  await waitForFirebase();
-  const { collection, getDocs } = window.firebaseFunctions;
-  const db = window.firebaseDB;
-  try {
-    const snap = await getDocs(collection(db, "election_vote_log"));
-    cache.electionVoteLog = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    return { ok:true, rows:cache.electionVoteLog };
-  } catch(err) {
-    console.error("Load vote log error:", err);
-    return { ok:false, denied: !!(err && err.code === 'permission-denied'), rows:[] };
-  }
-}
-function getElectionVoteLog() { return cache.electionVoteLog || []; }
-
 /*----- Nominations (public self-nomination, reviewed by EC before becoming a candidate) -----*/
 // One nomination per person per round: the doc ID is deterministic from
 // electionId+email, same trick as election_voters. A repeat submission lands
 // on the same ID, which Firestore treats as an "update" — and only the EC can
 // update, so the rules themselves block a second nomination.
-function enMakeNominationId(electionId, email, position) {
+function enMakeNominationId(electionId, email) {
   const clean = (email || '').toLowerCase().trim().replace(/[^a-z0-9]/g, '') || 'noemail';
-  const base = `${electionId || 'default'}__${clean}`;
-  if(!position) return base; // old-style: one nomination per person
-  // One nomination per person PER POSITION: the position is hashed into the ID
-  // (works for Bangla/any text, only letters+digits so the Rules accept it).
-  const p = String(position).toLowerCase().replace(/\s+/g, ' ').trim();
-  let h = 5381;
-  for(let i = 0; i < p.length; i++) h = ((h * 33) ^ p.charCodeAt(i)) >>> 0;
-  return `${base}__p${h.toString(36)}${p.length.toString(36)}`;
+  return `${electionId || 'default'}__${clean}`;
 }
 function hasLocalNominationAttempt(electionId) {
   try { return !!localStorage.getItem('tvbd_election_nominated_' + (electionId || 'default')); } catch(e) { return false; }
@@ -2070,38 +2023,29 @@ function markLocalNominationAttempt(electionId) {
 }
 
 // Public: submit a self-nomination for the current election round.
-// n.positions = [ 'President', 'Treasurer', ... ] (several positions at once).
-// Old-style n.position (single string) still works.
-// Returns { success, created:[...], duplicates:[...], failed:[...] }.
 async function submitElectionNomination(electionId, n) {
   await waitForFirebase();
   const { doc, setDoc } = window.firebaseFunctions;
   const db = window.firebaseDB;
-  let positions = Array.isArray(n.positions) ? n.positions : [n.position];
-  positions = [...new Set(positions.map(p => String(p || '').trim()).filter(Boolean))];
-  const created = [], duplicates = [], failed = [];
-  for(const pos of positions) {
-    try {
-      await setDoc(doc(db, "election_nominations", enMakeNominationId(electionId, n.email, pos)), {
-        electionId: electionId || 'default',
-        name: n.name, email: n.email, phone: n.phone,
-        position: pos, statement: n.statement || '', photo: n.photo || '',
-        extra: n.extra || {},
-        status: 'pending', createdAt: Date.now()
-      });
-      created.push(pos);
-    } catch(err) {
-      if(err && err.code === 'permission-denied') duplicates.push(pos);
-      else { console.error("Submit nomination error:", pos, err); failed.push(pos); }
+  try {
+    const id = enMakeNominationId(electionId, n.email);
+    await setDoc(doc(db, "election_nominations", id), {
+      electionId: electionId || 'default',
+      name: n.name, email: n.email, phone: n.phone,
+      position: n.position, statement: n.statement || '', photo: n.photo || '',
+      extra: n.extra || {},
+      status: 'pending', createdAt: Date.now()
+    });
+    markLocalNominationAttempt(electionId);
+    return { success:true };
+  } catch(err) {
+    if(err && err.code === 'permission-denied') {
+      markLocalNominationAttempt(electionId);
+      return { success:false, alreadyNominated:true, error:"You have already submitted a nomination for this round." };
     }
+    console.error("Submit nomination error:", err);
+    return { success:false, error: err.message };
   }
-  if(created.length) markLocalNominationAttempt(electionId);
-  const success = created.length > 0;
-  return {
-    success, created, duplicates, failed,
-    alreadyNominated: !success && !failed.length && duplicates.length > 0,
-    error: success ? '' : (failed.length ? 'Submission failed' : 'You have already submitted a nomination for this position.')
-  };
 }
 
 // Is the nomination window currently open? Mirrors getElectionAvailability,

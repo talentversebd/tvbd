@@ -324,7 +324,7 @@
 <!-- Firebase -->
 <script type="module" src="firebase-config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
-<script src="data.js?v=18"></script>
+<script src="data.js?v=20"></script>
 <script src="render.js?v=7"></script>
 <script src="lang.js"></script>
 <script src="main.js?v=7"></script>
@@ -368,9 +368,24 @@ function rbShow(id) {
   const d = res.publishedAt ? new Date(res.publishedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   document.getElementById('rb-meta').innerHTML =
     `<span>Participants</span> <strong>${res.participants || 0}</strong>` + (d ? ` · <span>Published</span> <strong>${d}</strong>` : '');
-  const box = document.getElementById('rb-board');
-  box.innerHTML = resultsBoardHtml(res);
-  box.style.display = 'block';
+  RB_CUR = res; rbSeg(rbDefaultSeg(res));
+  document.getElementById('rb-board').style.display = 'block';
+}
+
+/* Segment tabs: one tab per segment (and "All"). Results published with a
+   single group (no segments) show exactly as before, without tabs. */
+let RB_CUR = null;
+function rbEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function rbSegs(res) { return (res.groups || []).map((g, i) => ({ g, i })).filter(x => x.g.segment); }
+function rbDefaultSeg(res) { const s = rbSegs(res); return s.length > 1 ? s[0].i : -1; }
+function rbSeg(i) {
+  const res = RB_CUR; if(!res) return;
+  const segs = rbSegs(res), box = document.getElementById('rb-board');
+  if(segs.length < 2) { box.innerHTML = resultsBoardHtml(res); return; }
+  const tab = (label, active, idx) => `<button type="button" onclick="rbSeg(${idx})" style="cursor:pointer;border:1px solid ${active ? 'var(--blue-br)' : 'var(--bdr2)'};background:${active ? 'var(--blue)' : 'var(--card2)'};color:${active ? '#fff' : 'var(--txt)'};padding:8px 16px;border-radius:99px;font-weight:700;font-size:.82rem;white-space:nowrap;">${rbEsc(label)}</button>`;
+  const tabs = `<div style="display:flex;gap:8px;overflow-x:auto;padding:2px 0 14px;margin-bottom:6px;">${segs.map(x => tab(x.g.segment, x.i === i, x.i)).join('')}${tab('All', i === -1, -1)}</div>`;
+  const shown = i === -1 ? res : Object.assign({}, res, { groups: [res.groups[i]] });
+  box.innerHTML = tabs + resultsBoardHtml(shown);
 }
 </script>
 <script src="bnav.js"></script>

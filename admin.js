@@ -2231,6 +2231,7 @@ function openQuizForm() {
   document.getElementById('qf-duration').value = '';
   document.getElementById('qf-status').value = 'draft';
   document.getElementById('qf-secure').checked = true;
+  document.getElementById('qf-shuffle').checked = true;
   document.getElementById('qf-start').value = '';
   document.getElementById('qf-end').value = '';
   document.getElementById('qf-questions').innerHTML = '';
@@ -2290,6 +2291,7 @@ async function editQuiz(id) {
   document.getElementById('qf-duration').value = q.duration || '';
   document.getElementById('qf-status').value = q.status || 'draft';
   document.getElementById('qf-secure').checked = !!q.secure;
+  document.getElementById('qf-shuffle').checked = q.shuffle !== false;
   document.getElementById('qf-start').value = qfTimestampToLocalInput(q.startAt);
   document.getElementById('qf-end').value = qfTimestampToLocalInput(q.endAt);
   document.getElementById('qf-questions').innerHTML = '';
@@ -2333,7 +2335,7 @@ async function saveQuiz() {
     }
   }
 
-  const quiz = { title, description, duration, status, startAt, endAt, questions, secure: document.getElementById('qf-secure').checked };
+  const quiz = { title, description, duration, status, startAt, endAt, questions, secure: document.getElementById('qf-secure').checked, shuffle: document.getElementById('qf-shuffle').checked };
 
   const result = eid ? await updateQuiz(eid, quiz) : await addQuiz(quiz);
   if(result.success) {

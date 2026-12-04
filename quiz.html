@@ -276,7 +276,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 
 <!-- Site Scripts -->
-<script src="data.js?v=18"></script>
+<script src="data.js?v=20"></script>
 <script src="render.js?v=7"></script>
 <script src="lang.js"></script>
 <script src="main.js?v=7"></script>
@@ -532,6 +532,7 @@ async function startQuiz() {
   qzCurrentQuiz._student = { name, email, phone };
   qzCurrentQuiz._startedAt = Date.now();
   qzAnswers = {};
+  qzCurrentQuiz._order = null;
   qzSecondsLeft = qzCurrentQuiz.duration * 60;
 
   document.getElementById('qz-view-entry').classList.add('qz-hidden');
@@ -541,18 +542,40 @@ async function startQuiz() {
   startQzTimer();
 }
 
+// Shuffle (per participant, once per attempt). Answers are still stored by the
+// ORIGINAL option number, so grading and the answer keys are unaffected.
+// Options such as "All of the above" / "None of these" keep their place.
+function qzShuffleArr(a) {
+  a = a.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+const QZ_POSITIONAL = /(all|none|both|any)\s+of\s+(the\s+)?(above|these|them)|all\s+the\s+above|none\s+of\s+the\s+above|উপরের\s*(সবগুলো|সবগুলি|কোনোটিই|কোনটিই)|সবগুলো\s*(সঠিক|ঠিক)|কোনোটিই\s*নয়|উভয়|A\s*(এবং|ও|and)\s*B/i;
+function qzOptionOrder(q) {
+  const idx = q.options.map((_, i) => i);
+  if (qzCurrentQuiz.shuffle === false) return idx;
+  if (q.options.some(o => QZ_POSITIONAL.test(String(o)))) return idx;
+  return qzShuffleArr(idx);
+}
+
 function renderQuizQuestions() {
   const container = document.getElementById('qz-questions-container');
-  container.innerHTML = qzCurrentQuiz.questions.map((q, i) => {
+  const base = qzCurrentQuiz.questions;
+  const shuffleOn = qzCurrentQuiz.shuffle !== false;
+  if (!qzCurrentQuiz._order || qzCurrentQuiz._order.length !== base.length) {
+    qzCurrentQuiz._order = shuffleOn ? qzShuffleArr(base.map((_, i) => i)) : base.map((_, i) => i);
+  }
+  const shown = qzCurrentQuiz._order.map(i => base[i]);
+  container.innerHTML = shown.map((q, i) => {
     if(q.type === 'mcq') {
       return `
       <div class="qz-qcard">
         <div class="qz-qnum">Question ${i + 1} of ${qzCurrentQuiz.questions.length} · ${q.points} pt${q.points > 1 ? 's' : ''}</div>
         <div class="qz-qtext">${q.text}</div>
-        ${q.options.map((opt, oi) => `
+        ${qzOptionOrder(q).map(oi => `
           <label class="qz-opt" id="qz-opt-${q.id}-${oi}" onclick="qzSelectMcq('${q.id}', ${oi})">
             <input type="radio" name="qz-${q.id}" value="${oi}">
-            <span>${opt}</span>
+            <span>${q.options[oi]}</span>
           </label>`).join('')}
       </div>`;
     } else {

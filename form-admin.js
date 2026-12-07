@@ -653,6 +653,7 @@ async function viewFormResponses(id) {
   fadmFilteredResponses = fadmAllResponses;
   renderResponsesTable(f, fadmFilteredResponses);
   updateRespCount();
+  renderSheetBar(f);
 }
 
 function closeResponsesView() {
@@ -778,6 +779,103 @@ function downloadFormResponsesCSV() {
   URL.revokeObjectURL(url);
 }
 
+
+
+/*===== GOOGLE SHEETS SYNC (shared helpers: keep identical in form.html) =====*/
+function shHeaders(f) {
+  const seen = {};
+  return ['Submitted', ...(f.isQuiz ? ['Score', 'Started', 'Time taken (sec)'] : []), ...(f.fields || []).filter(x => x.type !== 'section').map(x => x.label)]
+    .map(h => { h = String(h || '').trim() || 'Question'; seen[h] = (seen[h] || 0) + 1; return seen[h] > 1 ? `${h} (${seen[h]})` : h; });
+}
+function shRow(f, r) {
+  return [
+    new Date(r.submittedAt || Date.now()).toLocaleString(),
+    ...(f.isQuiz ? [`${r.score ?? 0} / ${r.totalPossible ?? 0}`, r.startedAt ? new Date(r.startedAt).toLocaleString() : '', r.timeTakenSeconds ?? ''] : []),
+    ...(f.fields || []).filter(x => x.type !== 'section').map(x => {
+      const v = r.answers ? r.answers[x.id] : '';
+      return Array.isArray(v) ? v.join('; ') : (v ?? '');
+    })
+  ];
+}
+
+const SH_HOOK_RE = /^https:\/\/script\.google\.com\/macros\/s\/[^\s]+\/exec$/;
+const SHEET_SCRIPT_CODE = "/* TVBD Form -> Google Sheets sync.\n   Deploy: Deploy > New deployment > Web app > Execute as: Me > Who has access: Anyone */\nfunction doPost(e) {\n  var out;\n  try {\n    var d = JSON.parse(e.postData.contents);\n    var rows = (d.rows || []).slice(0, 500);\n    if (d.action === 'create') {\n      var ss = SpreadsheetApp.create(String(d.title || 'Responses').slice(0, 90));\n      var sh = ss.getSheets()[0];\n      sh.setName('Responses');\n      var ids = JSON.parse(PropertiesService.getScriptProperties().getProperty('ids') || '[]');\n      ids.push(ss.getId());\n      PropertiesService.getScriptProperties().setProperty('ids', JSON.stringify(ids));\n      write_(sh, d.headers, rows, false);\n      out = { ok: true, sheetId: ss.getId(), sheetUrl: ss.getUrl() };\n    } else if (d.action === 'append' || d.action === 'replace') {\n      var known = JSON.parse(PropertiesService.getScriptProperties().getProperty('ids') || '[]');\n      if (known.indexOf(d.sheetId) < 0) throw new Error('unknown sheet');\n      var sh2 = SpreadsheetApp.openById(d.sheetId).getSheets()[0];\n      write_(sh2, d.headers, rows, d.action === 'replace');\n      out = { ok: true };\n    } else {\n      out = { ok: false, error: 'bad action' };\n    }\n  } catch (err) {\n    out = { ok: false, error: String(err) };\n  }\n  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction write_(sh, headers, rows, clear) {\n  var lock = LockService.getScriptLock();\n  lock.waitLock(25000);\n  try {\n    if (clear) sh.clear();\n    var lastCol = sh.getLastColumn();\n    var cur = lastCol ? sh.getRange(1, 1, 1, lastCol).getValues()[0] : [];\n    var map = headers.map(function (h) {\n      var i = cur.indexOf(h);\n      if (i < 0) { cur.push(h); i = cur.length - 1; }\n      return i;\n    });\n    sh.getRange(1, 1, 1, cur.length).setValues([cur]).setFontWeight('bold');\n    sh.setFrozenRows(1);\n    var data = rows.map(function (r) {\n      var a = [];\n      for (var k = 0; k < cur.length; k++) a.push('');\n      r.forEach(function (v, k) {\n        if (typeof v === 'string' && /^[=+\\-@]/.test(v)) v = \"'\" + v;\n        a[map[k]] = v;\n      });\n      return a;\n    });\n    if (data.length) sh.getRange(sh.getLastRow() + 1, 1, data.length, cur.length).setValues(data);\n  } finally {\n    lock.release();\n  }\n}\n";
+
+async function shPost(url, payload) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+  const j = await r.json();
+  if(!j.ok) throw new Error(j.error || 'Sheet error');
+  return j;
+}
+async function shSendRows(url, sheetId, f, rows, replace) {
+  for(let i = 0; i < rows.length || i === 0; i += 200) {
+    await shPost(url, { action: (replace && i === 0) ? 'replace' : 'append', sheetId, headers: shHeaders(f), rows: rows.slice(i, i + 200) });
+    if(!rows.length) break;
+  }
+}
+function shAllRows(f) {
+  return [...fadmAllResponses].sort((a, b) => (a.submittedAt || 0) - (b.submittedAt || 0)).map(r => shRow(f, r));
+}
+function renderSheetBar(f) {
+  const el = document.getElementById('fadm-sheet-bar');
+  if(!el) return;
+  if(!canManageForm(f)) { el.innerHTML = ''; return; }
+  if(f.sheetId) {
+    const ok = /^https:\/\/docs\.google\.com\//.test(f.sheetUrl || '');
+    el.innerHTML = `<span style="font-size:.78rem;color:#34d399;font-weight:700;">📊 Linked to Google Sheets</span>
+      ${ok ? `<a class="add-btn" href="${f.sheetUrl}" target="_blank" rel="noopener" style="text-decoration:none;">Open Sheet</a>` : ''}
+      <button class="fc-btn" onclick="resyncSheet()">Re-sync all</button>
+      <button class="fc-btn" onclick="unlinkSheet()">Unlink</button>`;
+  } else {
+    el.innerHTML = `<button class="add-btn" onclick="linkSheet()">📊 Link to Google Sheets</button>
+      <button class="fc-btn" onclick="copySheetScript()">Copy setup script</button>`;
+  }
+}
+function copySheetScript() {
+  const done = () => toast('Script copied. Paste it in script.google.com → Deploy as Web app.');
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(SHEET_SCRIPT_CODE).then(done, () => prompt('Copy this script:', SHEET_SCRIPT_CODE));
+  else prompt('Copy this script:', SHEET_SCRIPT_CODE);
+}
+async function linkSheet() {
+  const f = getCustomForms().find(x => x.id === fadmCurrentFormId);
+  if(!f) return;
+  let hook = f.sheetHook || '';
+  try { hook = hook || localStorage.getItem('tvbd_sheet_hook') || ''; } catch(e) {}
+  if(!hook) hook = (prompt('Paste your Apps Script Web app URL (ends with /exec)') || '').trim();
+  if(!hook) return;
+  if(!SH_HOOK_RE.test(hook)) return toast('Invalid Web app URL. It must end with /exec', true);
+  toast('Creating sheet…');
+  try {
+    const rows = shAllRows(f);
+    const res = await shPost(hook, { action: 'create', title: `${f.title} (Responses)`, headers: shHeaders(f), rows: rows.slice(0, 200) });
+    if(rows.length > 200) await shSendRows(hook, res.sheetId, f, rows.slice(200), false);
+    try { localStorage.setItem('tvbd_sheet_hook', hook); } catch(e) {}
+    const r = await updateCustomForm(f.id, { sheetHook: hook, sheetId: res.sheetId, sheetUrl: res.sheetUrl });
+    if(!r.success) throw new Error('Could not save the link');
+    toast('Sheet linked! New responses will appear automatically.');
+    renderSheetBar(getCustomForms().find(x => x.id === f.id));
+  } catch(e) {
+    toast('Failed: ' + e.message, true);
+  }
+}
+async function resyncSheet() {
+  const f = getCustomForms().find(x => x.id === fadmCurrentFormId);
+  if(!f || !f.sheetId) return;
+  if(!confirm('Re-write the whole sheet with all current responses? Manual edits in the sheet will be lost.')) return;
+  toast('Syncing…');
+  try {
+    await shSendRows(f.sheetHook, f.sheetId, f, shAllRows(f), true);
+    toast('Sheet updated.');
+  } catch(e) { toast('Failed: ' + e.message, true); }
+}
+async function unlinkSheet() {
+  const f = getCustomForms().find(x => x.id === fadmCurrentFormId);
+  if(!f) return;
+  if(!confirm('Unlink this form from its sheet? The sheet stays in your Google Drive; new responses will stop going to it.')) return;
+  const r = await updateCustomForm(f.id, { sheetHook: '', sheetId: '', sheetUrl: '' });
+  if(r.success) { toast('Unlinked.'); renderSheetBar(getCustomForms().find(x => x.id === f.id)); }
+  else toast('Failed to unlink.', true);
+}
 
 /*===== SHARE ONE FORM WITH A MEMBER ID (Google-Docs style) =====
    Owner (or a full admin) adds a Member ID -> that member can edit THIS form

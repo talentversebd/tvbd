@@ -154,6 +154,7 @@ select.fi{cursor:pointer}
       <div id="fadm-resp-view" style="display:none;">
         <button class="fc-btn" onclick="closeResponsesView()">← Back to Forms</button>
         <h3 id="fadm-resp-title" style="font-family:var(--display);font-weight:600;margin:16px 0 4px;"></h3>
+        <div id="fadm-sheet-bar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 10px;"></div>
         <div style="display:flex;gap:10px;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
           <div style="position:relative;flex:1;min-width:200px;max-width:340px;">
             <input class="fi" type="text" id="fadm-resp-search" placeholder="🔍 Search responses…" oninput="filterResponsesTable(this.value)" style="padding-right:30px;">
@@ -276,7 +277,7 @@ select.fi{cursor:pointer}
 <script src="data.js?v=13"></script>
 <script src="admin-log.js"></script>
 <script src="admin-auth.js?v=2"></script>
-<script src="form-admin.js?v=6"></script>
+<script src="form-admin.js?v=7"></script>
 <script src="fx.js"></script>
 <script src="pwa.js"></script>
 </body>

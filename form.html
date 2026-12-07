@@ -493,6 +493,24 @@ function gradePfSubmission(answers) {
   return { score, totalPossible, review };
 }
 
+
+/*===== GOOGLE SHEETS SYNC (shared helpers: keep identical in form.html) =====*/
+function shHeaders(f) {
+  const seen = {};
+  return ['Submitted', ...(f.isQuiz ? ['Score', 'Started', 'Time taken (sec)'] : []), ...(f.fields || []).filter(x => x.type !== 'section').map(x => x.label)]
+    .map(h => { h = String(h || '').trim() || 'Question'; seen[h] = (seen[h] || 0) + 1; return seen[h] > 1 ? `${h} (${seen[h]})` : h; });
+}
+function shRow(f, r) {
+  return [
+    new Date(r.submittedAt || Date.now()).toLocaleString(),
+    ...(f.isQuiz ? [`${r.score ?? 0} / ${r.totalPossible ?? 0}`, r.startedAt ? new Date(r.startedAt).toLocaleString() : '', r.timeTakenSeconds ?? ''] : []),
+    ...(f.fields || []).filter(x => x.type !== 'section').map(x => {
+      const v = r.answers ? r.answers[x.id] : '';
+      return Array.isArray(v) ? v.join('; ') : (v ?? '');
+    })
+  ];
+}
+
 async function submitCustomForm() {
   const btnCheck = document.getElementById('pf-submit-btn');
   if(btnCheck.disabled) return; // already submitting (e.g. timer fired at the same moment)
@@ -542,6 +560,13 @@ async function submitCustomForm() {
   btn.textContent = 'Submit';
 
   if(result.success) {
+    // Google Sheets sync (optional, never blocks the submission)
+    try {
+      if(pfForm.sheetId && /^https:\/\/script\.google\.com\/macros\/s\/[^\s]+\/exec$/.test(pfForm.sheetHook || '')) {
+        fetch(pfForm.sheetHook, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, keepalive: true,
+          body: JSON.stringify({ action: 'append', sheetId: pfForm.sheetId, headers: shHeaders(pfForm), rows: [shRow(pfForm, resp)] }) }).catch(() => {});
+      }
+    } catch(e) {}
     document.getElementById('pf-thanks-title').textContent = pfForm.thankYouTitle || 'Response Submitted!';
     document.getElementById('pf-thanks-sub').innerHTML = linkify(pfForm.thankYouMessage || 'Thank you — your response has been recorded.');
     if(pfForm.isQuiz && grading) {

@@ -2657,7 +2657,7 @@ async function sendNotificationCampaign() {
   const progressText = document.getElementById('ntf-progress-text');
   progressWrap.style.display = 'block';
 
-  let sent = 0, failed = 0, done = 0, abortReason = '';
+  let sent = 0, failed = 0, done = 0, abortReason = '', lastErr = '';
   for(let i = 0; i < recipients.length; i++) {
     const to = recipients[i];
     done = i + 1;
@@ -2670,12 +2670,12 @@ async function sendNotificationCampaign() {
       const data = await res.json();
       if(data.success) sent++;
       else {
-        failed++; console.error("Notify send failed for", to, data.error);
+        failed++; lastErr = String(data.error || 'unknown error'); console.error("Notify send failed for", to, data.error);
         if(data.error === 'unauthorized' || data.error === 'quota') { abortReason = data.error; break; }
       }
     } catch(err) {
       console.error("Notify send failed for", to, err);
-      failed++;
+      failed++; lastErr = 'Cannot reach the mailer (' + ((err && err.message) || err) + ')';
     }
     const pct = Math.round(((i + 1) / recipients.length) * 100);
     progressBar.style.width = pct + '%';
@@ -2697,8 +2697,13 @@ async function sendNotificationCampaign() {
     return;
   }
 
-  progressText.textContent = `Done! ${sent} sent, ${failed} failed.`;
-  toast(failed === 0 ? `Sent to all ${sent} recipients! 🎉` : `Sent to ${sent}, ${failed} failed.`, failed > 0);
+  const why = failed ? (/reach the mailer|Failed to fetch/i.test(lastErr)
+      ? ' Reason: ' + lastErr + ' — the Apps Script web app is not reachable (Deploy as Web app, access: Anyone).'
+      : /permission|authoriz/i.test(lastErr)
+        ? ' Reason: ' + lastErr + ' — run authorize() once in the Apps Script editor, then Deploy → New version.'
+        : ' Reason: ' + lastErr) : '';
+  progressText.textContent = `Done! ${sent} sent, ${failed} failed.${why}`;
+  toast(failed === 0 ? `Sent to all ${sent} recipients! 🎉` : `Sent to ${sent}, ${failed} failed.${why}`, failed > 0);
   btn.disabled = false;
 }
 

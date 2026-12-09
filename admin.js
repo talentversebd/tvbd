@@ -952,7 +952,8 @@ async function editCertificate(id) {
   document.getElementById('cf-email').value = getCertificateOwnerEmail(id) || c.email || '';
   document.getElementById('cf-event').value = c.event||'';
   document.getElementById('cf-position').value = c.position||'';
-  document.getElementById('cf-kind').value = c.kind === 'seminar' || c.kind === 'motm' ? c.kind : 'event';
+  document.getElementById('cf-kind').value = c.kind === 'seminar' || c.kind === 'motm' || c.kind === 'leadership' ? c.kind : 'event';
+  if(c.kind === 'leadership') document.getElementById('cf-event').value = c.org || String(c.event || '').split('—').pop().trim();
   { const d = c.month ? new Date(String(c.month).replace(' ', ' 1, ')) : null; document.getElementById('cf-month').value = d && !isNaN(d) ? d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') : ''; }
   document.getElementById('cf-date').value = c.issueDate||'';
   toggleCertKind();
@@ -962,11 +963,18 @@ function toggleCertKind() {
   const k = document.getElementById('cf-kind').value;
   document.getElementById('cf-ev-box').style.display = k === 'motm' ? 'none' : '';
   document.getElementById('cf-month-box').style.display = k === 'motm' ? '' : 'none';
-  document.getElementById('cf-pos-box').style.display = k === 'event' ? '' : 'none';
-  const l = document.getElementById('cf-ev-label'); if(l) l.textContent = k === 'seminar' ? '🎤 Seminar Name *' : '🏆 Event Name *';
+  document.getElementById('cf-pos-box').style.display = (k === 'event' || k === 'leadership') ? '' : 'none';
+  const l = document.getElementById('cf-ev-label'); if(l) l.textContent = k === 'seminar' ? '🎤 Seminar Name *' : k === 'leadership' ? '🏢 Organization / Team *' : '🏆 Event Name *';
+  const pl = document.getElementById('cf-pos-label'); if(pl) pl.textContent = k === 'leadership' ? '🎖️ Role / Position *' : '🥇 Position / Award *';
+  const pi = document.getElementById('cf-position'); if(pi) pi.placeholder = k === 'leadership' ? 'e.g. President, Vice President, CEO, COO, Team Lead' : 'e.g. 1st Runner Up, Champion';
+  const ei = document.getElementById('cf-event');
+  if(ei) {
+    ei.placeholder = k === 'leadership' ? 'e.g. TalentVerse Bangladesh' : 'e.g. Bangladesh Math Olympiad 2026';
+    if(k === 'leadership' && !ei.value.trim()) ei.value = 'TalentVerse Bangladesh';
+  }
 }
 function certMonthText(v) { const d = new Date(v + '-01T00:00:00'); return isNaN(d) ? '' : d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); }
-function certBadge(c) { return c.kind === 'seminar' ? '🎤 Seminar' : c.kind === 'motm' ? '⭐ Member of the Month' : (c.position || '—'); }
+function certBadge(c) { return c.kind === 'seminar' ? '🎤 Seminar' : c.kind === 'motm' ? '⭐ Member of the Month' : c.kind === 'leadership' ? '🎖️ ' + (c.position || 'Leadership') : (c.position || '—'); }
 async function saveCertificate() {
   const kind = document.getElementById('cf-kind').value;
   const certId = document.getElementById('cf-certid').value.trim();
@@ -982,9 +990,16 @@ async function saveCertificate() {
     event = 'Member of the Month — ' + month;
     position = '';
   } else if(kind === 'seminar') position = '';
-  if(!certId||!name||!event||!issueDate||(kind === 'event' && !position)) return toast("All fields required!", true);
+  let org = '';
+  if(kind === 'leadership') {
+    org = event || 'TalentVerse Bangladesh';
+    if(!position) return toast("Role / Position লিখুন!", true);
+    event = position + ' — ' + org;
+  }
+  if(!certId||!name||!event||!issueDate||((kind === 'event' || kind === 'leadership') && !position)) return toast("All fields required!", true);
   const cert = { certId, name, email, event, position, issueDate, kind };
   if(kind === 'motm') cert.month = month;
+  if(kind === 'leadership') cert.org = org;
   const eid = document.getElementById('cf-eid').value;
   const result = eid === '' ? await addCertificate(cert) : await updateCertificate(eid, cert);
   if(result.success) { renderCertificatesTable(); renderDashboard(); closeFM('cfm'); toast("Saved! ✅"); }

@@ -112,7 +112,7 @@
     canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d');
     const cx = W / 2;
-    const kind = cert.kind === 'seminar' ? 'seminar' : cert.kind === 'motm' ? 'motm' : kindOf(cert.position);
+    const kind = cert.kind === 'seminar' ? 'seminar' : cert.kind === 'motm' ? 'motm' : cert.kind === 'leadership' ? 'leadership' : kindOf(cert.position);
 
     // paper + borders
     ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
@@ -143,7 +143,7 @@
     ctx.fillStyle = NAVY; ctx.font = `bold 26px ${SANS}`;
     drawSpaced(ctx, 'TALENTVERSE BANGLADESH', cx, 292, 8);
 
-    const title = kind === 'seminar' ? 'CERTIFICATE OF PARTICIPATION' : kind === 'motm' ? 'CERTIFICATE OF APPRECIATION' : kind === 'participant' ? 'CERTIFICATE OF PARTICIPATION' : kind === 'merit' ? 'CERTIFICATE OF MERIT' : 'CERTIFICATE OF ACHIEVEMENT';
+    const title = kind === 'leadership' ? 'CERTIFICATE OF LEADERSHIP' : kind === 'seminar' ? 'CERTIFICATE OF PARTICIPATION' : kind === 'motm' ? 'CERTIFICATE OF APPRECIATION' : kind === 'participant' ? 'CERTIFICATE OF PARTICIPATION' : kind === 'merit' ? 'CERTIFICATE OF MERIT' : 'CERTIFICATE OF ACHIEVEMENT';
     let tsize = 58; ctx.font = `bold ${tsize}px ${SERIF}`;
     while (spacedWidth(ctx, title, 6) > W - 360 && tsize > 30) { tsize -= 2; ctx.font = `bold ${tsize}px ${SERIF}`; }
     ctx.fillStyle = NAVY; drawSpaced(ctx, title, cx, 372, 6);
@@ -189,6 +189,18 @@
       ctx.fillStyle = NAVY; ctx.font = `italic bold 46px ${SERIF}`;
       ctx.fillText(month, cx, 850);
       flourish(ctx, cx, 878, 190, GOLD);
+    } else if (kind === 'leadership') {
+      const role = String(cert.position || '').trim();
+      const org = String(cert.org || '').trim() || String(cert.event || '').split('—').pop().trim() || 'TalentVerse Bangladesh';
+      ctx.fillText('in recognition of dedicated leadership, commitment and valuable service as', cx, 650);
+      fitFont(ctx, role, 1300, 76, 38, s => `bold ${s}px ${SERIF}`);
+      { const rw = ctx.measureText(role).width; ctx.fillStyle = goldGrad(ctx, cx - rw / 2, cx + rw / 2); }
+      ctx.fillText(role, cx, 740);
+      ctx.fillStyle = MUTED; ctx.font = `italic 30px ${SERIF}`; ctx.fillText('of', cx, 790);
+      ctx.fillStyle = NAVY;
+      let sz = fitFont(ctx, org, 1400, 46, 32, s => `bold ${s}px ${SERIF}`);
+      const lines = ctx.measureText(org).width > 1400 ? wrapText(ctx, org, 1400) : [org];
+      lines.slice(0, 2).forEach((ln, i) => ctx.fillText(ln, cx, 848 + i * (sz + 10)));
     } else if (kind === 'participant') {
       ctx.fillText('for successfully participating in', cx, 650);
       ctx.fillStyle = NAVY;
@@ -340,6 +352,10 @@
     if (cert.kind === 'motm') {
       try { const own = await window.loadCertTemplate(false, 'motm'); if (own && own.url) return own; } catch (e) {}
       return null;                                   // Member of the Month: built-in design unless a 'motm' design was saved
+    }
+    if (cert.kind === 'leadership') {
+      try { const own = await window.loadCertTemplate(false, 'leadership'); if (own && own.url) return own; } catch (e) {}
+      return null;                                   // Leadership: built-in design unless a 'leadership' design was saved
     }
     if (cert.kind === 'seminar') return null;        // seminars: built-in design unless that seminar has its own design
     return window.loadCertTemplate(false);

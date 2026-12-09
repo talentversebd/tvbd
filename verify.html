@@ -118,7 +118,7 @@
     <a href="about.html" data-i18n="nav_about">About</a>
     <a href="events.html" data-i18n="nav_olympiads">Events &amp; Quiz</a>
     <a href="team.html" data-i18n="nav_team">Team</a>
-    <a href="verify.html" data-i18n="nav_verify">Verify</a>
+    <a href="news.html" data-i18n="nav_news">News</a>
     <a href="contact.html" data-i18n="nav_contact">Contact</a>
     <div class="nav-more" id="nav-more">
       <button type="button" class="nav-more-btn" aria-haspopup="true" aria-expanded="false"><span data-i18n="nav_more">More</span> <span class="nav-more-caret">▾</span></button>
@@ -127,7 +127,7 @@
         <a href="register.html" data-i18n="nav_register">Register</a>
         <a href="leaderboard.html" data-i18n="nav_results">Results</a>
         <a href="playzone.html" data-i18n="nav_play">Play Zone</a>
-        <a href="news.html" data-i18n="nav_news">News</a>
+        <a href="verify.html" data-i18n="nav_verify">Verify</a>
         <a href="volunteer.html" data-i18n="nav_volunteer">Volunteer</a><a href="blog.html" data-i18n="nav_blog">Blog &amp; Articles</a>
       </div>
     </div>
@@ -286,9 +286,9 @@
 
 <!-- Firebase -->
 <script type="module" src="firebase-config.js"></script>
-<script src="data.js?v=18"></script>
+<script src="data.js?v=15"></script>
 <script src="lang.js"></script>
-<script src="main.js?v=7"></script>
+<script src="main.js?v=4"></script>
 
 <script>
 let currentCert = null;
@@ -358,10 +358,11 @@ async function searchCertificate() {
 function showVerified(cert) {
   document.getElementById('v-certid').textContent = cert.certId;
   document.getElementById('v-name').textContent = cert.name;
-  document.getElementById('v-event').textContent = cert.event;
-  { const ev = document.getElementById('v-event'), el = ev && ev.previousElementSibling; if(el && (cert.kind === 'seminar' || cert.kind === 'motm')) { el.removeAttribute('data-i18n'); el.textContent = cert.kind === 'seminar' ? '🎤 Seminar' : '⭐ Recognition'; } }
+  document.getElementById('v-event').textContent = cert.kind === 'leadership' ? (cert.org || String(cert.event || '').split('—').pop().trim()) : cert.event;
+  { const ev = document.getElementById('v-event'), el = ev && ev.previousElementSibling; if(el && (cert.kind === 'seminar' || cert.kind === 'motm' || cert.kind === 'leadership')) { el.removeAttribute('data-i18n'); el.textContent = cert.kind === 'seminar' ? '🎤 Seminar' : cert.kind === 'leadership' ? '🏢 Organization' : '⭐ Recognition'; } }
   { const pv = document.getElementById('v-position'); const lab = pv && pv.previousElementSibling;
     if(cert.kind === 'seminar') { if(lab) { lab.removeAttribute('data-i18n'); lab.textContent = '🎤 Certificate for'; } pv.textContent = 'Seminar Participation'; }
+    else if(cert.kind === 'leadership') { if(lab) { lab.removeAttribute('data-i18n'); lab.textContent = '🎖️ Role'; } pv.textContent = cert.position || 'Leadership'; }
     else if(cert.kind === 'motm') { if(lab) { lab.removeAttribute('data-i18n'); lab.textContent = '⭐ Award'; } pv.textContent = 'Member of the Month' + (cert.month ? ' — ' + cert.month : ''); }
     else pv.textContent = cert.position; }
   

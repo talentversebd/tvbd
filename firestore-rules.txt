@@ -188,6 +188,12 @@ service cloud.firestore {
       allow delete: if fullForms()
                     || (signedIn() && resource.data.get('ownerUid', '') == request.auth.uid);
     }
+    // ---- Saved Google Sheets (Apps Script) links: main admin manages; a member reads only links assigned to them ----
+    match /sheet_links/{id} {
+      allow read: if isMain() || (signedIn() && request.auth.uid in resource.data.get('uids', []));
+      allow write: if isMain();
+    }
+
     match /form_responses/{id} {
       allow create: if true;
       allow read, update, delete: if fullForms()

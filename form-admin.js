@@ -52,6 +52,7 @@ function checkFormAdminAuth() {
       faUser = user; faFull = !!(access && access.all); faSharedOnly = !!(access && access.sharedOnly);
       const nb = document.querySelector('.fadm-top .add-btn');
       if(nb) nb.style.display = faSharedOnly ? 'none' : '';
+      const slb = document.getElementById('sl-open-btn'); if(slb) slb.style.display = faIsMain() ? '' : 'none';
       if(!faBooted) {
         faBooted = true;
         (faFull ? loadCustomForms() : loadMyCustomForms(user.uid)).then(() => renderFormsTable());
@@ -799,7 +800,7 @@ function shRow(f, r) {
 }
 
 const SH_HOOK_RE = /^https:\/\/script\.google\.com\/macros\/s\/[^\s]+\/exec$/;
-const SHEET_SCRIPT_CODE = "/* TVBD Form -> Google Sheets sync.\n   Deploy: Deploy > New deployment > Web app > Execute as: Me > Who has access: Anyone */\nfunction doPost(e) {\n  var out;\n  try {\n    var d = JSON.parse(e.postData.contents);\n    var rows = (d.rows || []).slice(0, 500);\n    if (d.action === 'create') {\n      var ss = SpreadsheetApp.create(String(d.title || 'Responses').slice(0, 90));\n      var sh = ss.getSheets()[0];\n      sh.setName('Responses');\n      var ids = JSON.parse(PropertiesService.getScriptProperties().getProperty('ids') || '[]');\n      ids.push(ss.getId());\n      PropertiesService.getScriptProperties().setProperty('ids', JSON.stringify(ids));\n      write_(sh, d.headers, rows, false);\n      out = { ok: true, sheetId: ss.getId(), sheetUrl: ss.getUrl() };\n    } else if (d.action === 'append' || d.action === 'replace') {\n      var known = JSON.parse(PropertiesService.getScriptProperties().getProperty('ids') || '[]');\n      if (known.indexOf(d.sheetId) < 0) throw new Error('unknown sheet');\n      var sh2 = SpreadsheetApp.openById(d.sheetId).getSheets()[0];\n      write_(sh2, d.headers, rows, d.action === 'replace');\n      out = { ok: true };\n    } else {\n      out = { ok: false, error: 'bad action' };\n    }\n  } catch (err) {\n    out = { ok: false, error: String(err) };\n  }\n  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction write_(sh, headers, rows, clear) {\n  var lock = LockService.getScriptLock();\n  lock.waitLock(25000);\n  try {\n    if (clear) sh.clear();\n    var lastCol = sh.getLastColumn();\n    var cur = lastCol ? sh.getRange(1, 1, 1, lastCol).getValues()[0] : [];\n    var map = headers.map(function (h) {\n      var i = cur.indexOf(h);\n      if (i < 0) { cur.push(h); i = cur.length - 1; }\n      return i;\n    });\n    sh.getRange(1, 1, 1, cur.length).setValues([cur]).setFontWeight('bold');\n    sh.setFrozenRows(1);\n    var data = rows.map(function (r) {\n      var a = [];\n      for (var k = 0; k < cur.length; k++) a.push('');\n      r.forEach(function (v, k) {\n        if (typeof v === 'string' && /^[=+\\-@]/.test(v)) v = \"'\" + v;\n        a[map[k]] = v;\n      });\n      return a;\n    });\n    if (data.length) sh.getRange(sh.getLastRow() + 1, 1, data.length, cur.length).setValues(data);\n  } finally {\n    lock.release();\n  }\n}\n";
+const SHEET_SCRIPT_CODE = "/* TVBD Form -> Google Sheets sync. */\nfunction doGet(e) {\n  return ContentService.createTextOutput('TVBD Sheets sync is running!');\n}\n\nfunction doPost(e) {\n  var out;\n  try {\n    var d = JSON.parse(e.postData.contents);\n    var rows = (d.rows || []).slice(0, 500);\n    var props = PropertiesService.getScriptProperties();\n    var known = JSON.parse(props.getProperty('ids') || '[]');\n    if (d.action === 'create') {\n      var ss = SpreadsheetApp.create(String(d.title || 'Responses').slice(0, 90));\n      var sh = ss.getSheets()[0];\n      sh.setName('Responses');\n      known.push(ss.getId());\n      props.setProperty('ids', JSON.stringify(known));\n      write_(sh, d.headers, rows, false);\n      share_(ss, d.share);\n      out = { ok: true, sheetId: ss.getId(), sheetUrl: ss.getUrl() };\n    } else if (d.action === 'append' || d.action === 'replace' || d.action === 'share') {\n      if (known.indexOf(d.sheetId) < 0) throw new Error('unknown sheet');\n      var ss2 = SpreadsheetApp.openById(d.sheetId);\n      if (d.action === 'share') share_(ss2, d.share);\n      else write_(ss2.getSheets()[0], d.headers, rows, d.action === 'replace');\n      out = { ok: true };\n    } else {\n      out = { ok: false, error: 'bad action' };\n    }\n  } catch (err) {\n    out = { ok: false, error: String(err) };\n  }\n  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction share_(ss, emails) {\n  (emails || []).slice(0, 10).forEach(function (m) {\n    m = String(m).trim();\n    if (/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(m)) ss.addEditor(m);\n  });\n}\n\nfunction write_(sh, headers, rows, clear) {\n  var lock = LockService.getScriptLock();\n  lock.waitLock(25000);\n  try {\n    if (clear) sh.clear();\n    var lastCol = sh.getLastColumn();\n    var cur = lastCol ? sh.getRange(1, 1, 1, lastCol).getValues()[0] : [];\n    var map = headers.map(function (h) {\n      var i = cur.indexOf(h);\n      if (i < 0) { cur.push(h); i = cur.length - 1; }\n      return i;\n    });\n    sh.getRange(1, 1, 1, cur.length).setValues([cur]).setFontWeight('bold');\n    sh.setFrozenRows(1);\n    var data = rows.map(function (r) {\n      var a = [];\n      for (var k = 0; k < cur.length; k++) a.push('');\n      r.forEach(function (v, k) {\n        if (typeof v === 'string' && /^[=+\\-@]/.test(v)) v = \"'\" + v;\n        a[map[k]] = v;\n      });\n      return a;\n    });\n    if (data.length) sh.getRange(sh.getLastRow() + 1, 1, data.length, cur.length).setValues(data);\n  } finally {\n    lock.release();\n  }\n}\n";
 
 async function shPost(url, payload) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
@@ -816,6 +817,21 @@ async function shSendRows(url, sheetId, f, rows, replace) {
 function shAllRows(f) {
   return [...fadmAllResponses].sort((a, b) => (a.submittedAt || 0) - (b.submittedAt || 0)).map(r => shRow(f, r));
 }
+function faIsMain() { return !!(faUser && (faUser.email || '').toLowerCase() === 'talentversebangladesh@gmail.com'); }
+
+/* Saved Apps Script links (collection sheet_links). Main admin manages them and assigns Member IDs;
+   everyone else only sees the links assigned to them. */
+let slLinks = [];
+async function loadSheetLinks() {
+  await waitForFirebase();
+  const { collection, getDocs, query, where } = window.firebaseFunctions;
+  const col = collection(window.firebaseDB, 'sheet_links');
+  try {
+    const snap = await getDocs(faIsMain() ? col : query(col, where('uids', 'array-contains', faUser.uid)));
+    slLinks = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
+  } catch(e) { console.error('sheet links', e); slLinks = []; }
+  return slLinks;
+}
 function renderSheetBar(f) {
   const el = document.getElementById('fadm-sheet-bar');
   if(!el) return;
@@ -824,11 +840,11 @@ function renderSheetBar(f) {
     const ok = /^https:\/\/docs\.google\.com\//.test(f.sheetUrl || '');
     el.innerHTML = `<span style="font-size:.78rem;color:#34d399;font-weight:700;">📊 Linked to Google Sheets</span>
       ${ok ? `<a class="add-btn" href="${f.sheetUrl}" target="_blank" rel="noopener" style="text-decoration:none;">Open Sheet</a>` : ''}
+      <button class="fc-btn" onclick="shareSheet()">Share</button>
       <button class="fc-btn" onclick="resyncSheet()">Re-sync all</button>
       <button class="fc-btn" onclick="unlinkSheet()">Unlink</button>`;
   } else {
-    el.innerHTML = `<button class="add-btn" onclick="linkSheet()">📊 Link to Google Sheets</button>
-      <button class="fc-btn" onclick="copySheetScript()">Copy setup script</button>`;
+    el.innerHTML = `<button class="add-btn" onclick="linkSheet()">📊 Link to Google Sheets</button>`;
   }
 }
 function copySheetScript() {
@@ -836,27 +852,117 @@ function copySheetScript() {
   if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(SHEET_SCRIPT_CODE).then(done, () => prompt('Copy this script:', SHEET_SCRIPT_CODE));
   else prompt('Copy this script:', SHEET_SCRIPT_CODE);
 }
+const shEmails = s => String(s || '').split(/[,\s;]+/).map(x => x.trim()).filter(x => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)).slice(0, 10);
+
+/* --- Link button: pick a saved link (auto if only one) + optional "share with" --- */
 async function linkSheet() {
   const f = getCustomForms().find(x => x.id === fadmCurrentFormId);
   if(!f) return;
-  let hook = f.sheetHook || '';
-  try { hook = hook || localStorage.getItem('tvbd_sheet_hook') || ''; } catch(e) {}
-  if(!hook) hook = (prompt('Paste your Apps Script Web app URL (ends with /exec)') || '').trim();
-  if(!hook) return;
-  if(!SH_HOOK_RE.test(hook)) return toast('Invalid Web app URL. It must end with /exec', true);
+  await loadSheetLinks();
+  const usable = slLinks.filter(l => SH_HOOK_RE.test(l.url || ''));
+  if(!usable.length) return toast(faIsMain() ? 'Add a link first (📊 Sheet links at the top).' : 'No sheet link is assigned to you. Ask the main admin.', true);
+  document.getElementById('slp-share').value = '';
+  document.getElementById('slp-list').innerHTML = usable.length === 1
+    ? `<input type="hidden" name="slp" value="${usable[0].id}" checked><div style="font-size:.85rem;">Account: <b>${(usable[0].name || 'Link').replace(/</g, '&lt;')}</b></div>`
+    : usable.map((l, i) => `<label class="bs-opt" style="margin-bottom:8px;"><input type="radio" name="slp" value="${l.id}" ${i === 0 ? 'checked' : ''}><div><b>${(l.name || 'Link').replace(/</g, '&lt;')}</b></div></label>`).join('');
+  openFM('slp');
+}
+async function confirmLinkSheet() {
+  const f = getCustomForms().find(x => x.id === fadmCurrentFormId);
+  if(!f) return;
+  const pick = document.querySelector('#slp-list [name="slp"][type="radio"]:checked') || document.querySelector('#slp-list [name="slp"]');
+  const link = slLinks.find(l => pick && l.id === pick.value);
+  if(!link) return toast('Pick a link', true);
+  const hook = link.url, share = shEmails(document.getElementById('slp-share').value);
+  closeFM('slp');
   toast('Creating sheet…');
   try {
     const rows = shAllRows(f);
-    const res = await shPost(hook, { action: 'create', title: `${f.title} (Responses)`, headers: shHeaders(f), rows: rows.slice(0, 200) });
+    const res = await shPost(hook, { action: 'create', title: `${f.title} (Responses)`, headers: shHeaders(f), rows: rows.slice(0, 200), share });
     if(rows.length > 200) await shSendRows(hook, res.sheetId, f, rows.slice(200), false);
-    try { localStorage.setItem('tvbd_sheet_hook', hook); } catch(e) {}
-    const r = await updateCustomForm(f.id, { sheetHook: hook, sheetId: res.sheetId, sheetUrl: res.sheetUrl });
+    const r = await updateCustomForm(f.id, { sheetHook: hook, sheetId: res.sheetId, sheetUrl: res.sheetUrl, sheetShared: share });
     if(!r.success) throw new Error('Could not save the link');
     toast('Sheet linked! New responses will appear automatically.');
     renderSheetBar(getCustomForms().find(x => x.id === f.id));
   } catch(e) {
     toast('Failed: ' + e.message, true);
   }
+}
+async function shareSheet() {
+  const f = getCustomForms().find(x => x.id === fadmCurrentFormId);
+  if(!f || !f.sheetId) return;
+  const list = shEmails(prompt('Share the sheet with (email, comma separated)') || '');
+  if(!list.length) return;
+  try {
+    await shPost(f.sheetHook, { action: 'share', sheetId: f.sheetId, share: list });
+    await updateCustomForm(f.id, { sheetShared: [...new Set([...(f.sheetShared || []), ...list])] });
+    toast('Shared with ' + list.join(', '));
+  } catch(e) { toast('Failed: ' + e.message, true); }
+}
+
+/* --- Main admin: manage saved links --- */
+async function openSheetLinks() {
+  if(!faIsMain()) return;
+  resetSheetLinkForm();
+  await loadSheetLinks();
+  renderSheetLinkList();
+  openFM('slm');
+}
+function renderSheetLinkList() {
+  const box = document.getElementById('sl-list');
+  box.innerHTML = slLinks.length ? slLinks.map(l => `
+    <div style="border:1px solid var(--bdr);border-radius:10px;padding:10px 12px;margin-bottom:8px;">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+        <b>${(l.name || 'Link').replace(/</g, '&lt;')}</b>
+        <span style="display:flex;gap:6px;"><button class="fc-btn" onclick="editSheetLink('${l.id}')">Edit</button><button class="d-btn" onclick="deleteSheetLink('${l.id}')">Delete</button></span>
+      </div>
+      <div style="font-size:.7rem;color:var(--muted);word-break:break-all;margin-top:4px;">…${(l.url || '').slice(-28)}</div>
+      <div style="font-size:.74rem;margin-top:4px;">${(l.codes || []).length ? 'Access: ' + l.codes.join(', ') : 'Only you (main admin)'}</div>
+    </div>`).join('') : '<p style="color:var(--muted);font-size:.85rem;">No links yet.</p>';
+}
+function resetSheetLinkForm() {
+  ['sl-eid', 'sl-name', 'sl-url', 'sl-codes'].forEach(i => document.getElementById(i).value = '');
+  document.getElementById('sl-form-title').textContent = 'Add link';
+}
+function editSheetLink(id) {
+  const l = slLinks.find(x => x.id === id);
+  if(!l) return;
+  document.getElementById('sl-eid').value = l.id;
+  document.getElementById('sl-name').value = l.name || '';
+  document.getElementById('sl-url').value = l.url || '';
+  document.getElementById('sl-codes').value = (l.codes || []).join(', ');
+  document.getElementById('sl-form-title').textContent = 'Edit link';
+}
+async function saveSheetLink() {
+  if(!faIsMain()) return;
+  const eid = document.getElementById('sl-eid').value;
+  const name = document.getElementById('sl-name').value.trim();
+  const url = document.getElementById('sl-url').value.trim();
+  if(!name) return toast('Name is required', true);
+  if(!SH_HOOK_RE.test(url)) return toast('Invalid Web app URL. It must end with /exec', true);
+  const wanted = [...new Set(document.getElementById('sl-codes').value.split(/[,\s;]+/).map(c => c.trim().toUpperCase()).filter(Boolean))];
+  const codes = [], uids = [];
+  for(const c of wanted) {
+    const m = await lookupMemberByCode(c);
+    if(!m) return toast('No member found: ' + c, true);
+    codes.push(m.code); uids.push(m.uid);
+  }
+  const { collection, addDoc, doc, updateDoc } = window.firebaseFunctions;
+  try {
+    const data = { name, url, codes, uids };
+    if(eid) await updateDoc(doc(window.firebaseDB, 'sheet_links', eid), data);
+    else await addDoc(collection(window.firebaseDB, 'sheet_links'), { ...data, createdAt: Date.now() });
+    toast('Saved.');
+    resetSheetLinkForm();
+    await loadSheetLinks();
+    renderSheetLinkList();
+  } catch(e) { toast('Could not save. Check Firestore Rules for sheet_links.', true); }
+}
+async function deleteSheetLink(id) {
+  if(!confirm('Delete this link? Forms already linked keep working.')) return;
+  const { doc, deleteDoc } = window.firebaseFunctions;
+  try { await deleteDoc(doc(window.firebaseDB, 'sheet_links', id)); await loadSheetLinks(); renderSheetLinkList(); toast('Deleted.'); }
+  catch(e) { toast('Could not delete.', true); }
 }
 async function resyncSheet() {
   const f = getCustomForms().find(x => x.id === fadmCurrentFormId);

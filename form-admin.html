@@ -135,6 +135,7 @@ select.fi{cursor:pointer}
     <div class="fadm-top">
       <img src="logo.jpg" alt="Logo">
       <span class="ttl">Form Builder<span class="sub">Custom forms — separate from the main site admin</span></span>
+      <button class="lb-btn" id="sl-open-btn" style="display:none;" onclick="openSheetLinks()">📊 Sheet links</button>
       <button class="add-btn" onclick="openFormBuilder()">+ New Form</button>
       <button class="lb-btn" onclick="doFormAdminLogout()">Logout</button>
     </div>
@@ -271,13 +272,39 @@ select.fi{cursor:pointer}
   </div>
 </div>
 
+<div class="fm-ov" id="slm">
+  <div class="fm" style="max-width:520px;">
+    <div class="fm-head"><h3>📊 Sheet links</h3><button onclick="closeFM('slm')">✕</button></div>
+    <div id="sl-list"></div>
+    <div class="bs-h" id="sl-form-title">Add link</div>
+    <div class="fg"><label>Name</label><input class="fi" type="text" id="sl-name" placeholder="e.g. Main account"></div>
+    <div class="fg"><label>Web app URL</label><input class="fi" type="text" id="sl-url" placeholder="https://script.google.com/macros/s/…/exec"></div>
+    <div class="fg"><label>Who can use it (Member IDs, comma separated)</label><input class="fi" type="text" id="sl-codes" placeholder="TV-XXXXXX, TV-YYYYYY" style="text-transform:uppercase;"></div>
+    <input type="hidden" id="sl-eid">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="add-btn" onclick="saveSheetLink()">Save link</button>
+      <button class="fc-btn" onclick="resetSheetLinkForm()">Clear</button>
+      <button class="fc-btn" onclick="copySheetScript()">Copy setup script</button>
+    </div>
+  </div>
+</div>
+
+<div class="fm-ov" id="slp">
+  <div class="fm" style="max-width:440px;">
+    <div class="fm-head"><h3>📊 Link to Google Sheets</h3><button onclick="closeFM('slp')">✕</button></div>
+    <div id="slp-list"></div>
+    <div class="fg" style="margin-top:12px;"><label>Share sheet with (optional)</label><input class="fi" type="text" id="slp-share" placeholder="email1@gmail.com, email2@gmail.com"></div>
+    <button class="add-btn" onclick="confirmLinkSheet()">Create sheet</button>
+  </div>
+</div>
+
 <div id="toast"><span id="t-ico">✅</span><span id="t-msg"></span></div>
 
 <script src="firebase-config.js" type="module"></script>
 <script src="data.js?v=13"></script>
 <script src="admin-log.js"></script>
 <script src="admin-auth.js?v=2"></script>
-<script src="form-admin.js?v=7"></script>
+<script src="form-admin.js?v=8"></script>
 <script src="fx.js"></script>
 <script src="pwa.js"></script>
 </body>

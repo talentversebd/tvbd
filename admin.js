@@ -2697,9 +2697,12 @@ async function sendNotificationCampaign() {
     return;
   }
 
-  const why = failed ? (/reach the mailer|Failed to fetch/i.test(lastErr)
+  const urlTail = String((window.NOTIFY_MAILER && window.NOTIFY_MAILER.scriptUrl) || '').slice(-14);
+  const why = failed ? (lastErr === 'Unauthorized'
+      ? ' Reason: Unauthorized — this is the OLD mailer script (or the site still uses the old URL). Site is using a mailer ending: ' + urlTail
+      : /reach the mailer|Failed to fetch/i.test(lastErr)
       ? ' Reason: ' + lastErr + ' — the Apps Script web app is not reachable (Deploy as Web app, access: Anyone).'
-      : /permission|authoriz/i.test(lastErr)
+      : /permission|required/i.test(lastErr)
         ? ' Reason: ' + lastErr + ' — run authorize() once in the Apps Script editor, then Deploy → New version.'
         : ' Reason: ' + lastErr) : '';
   progressText.textContent = `Done! ${sent} sent, ${failed} failed.${why}`;

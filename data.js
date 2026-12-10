@@ -11,9 +11,9 @@ const DEFAULT_HOME = {
   s3n: "64", s3l: "Districts Covered",
   quote: '"Every child in Bangladesh deserves to know about the opportunity that awaits their talent."',
   fdesc: "TalentVerse Bangladesh is the country's most dedicated platform for olympiad information, resources, and community.",
-  femail: "talentversebangladesh@gmail.com",
+  femail: "talentversebd5@gmail.com",
   fphone: "+880 1634-428536",
-  faddr: "Dhaka, Bangladesh"
+  faddr: "Joypurhat, Bangladesh"
 };
 
 /*===== IN-MEMORY CACHE =====*/

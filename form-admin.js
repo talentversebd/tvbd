@@ -1,13 +1,9 @@
 console.log("🚀 form-admin.js loaded");
 
-/*===== FORM ADMIN LOGIN (real Firebase Auth — no password stored here) =====*
-const FORM_ADMIN_EMAIL = "talentversebangladesh@gmail.com";
+/*===== FORM ADMIN LOGIN (real Firebase Auth — no password stored here) =====*/
+const FORM_ADMIN_EMAIL = "talentversebd5@gmail.com";
+const FORM_ALLOWED = [FORM_ADMIN_EMAIL, "talentversebangladesh@gmail.com"];
 
-const FORM_ALLOWED = [
-  "talentversebangladesh@gmail.com",
-  "tvbd.management@gmail.com",
-  "talentversebd5@gmail.com"
-];
 /*===== TOAST (self-contained, no dependency on main.js) =====*/
 function toast(msg, isErr = false) {
   const t = document.getElementById('toast');

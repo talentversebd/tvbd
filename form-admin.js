@@ -85,6 +85,7 @@ const FIELD_TYPES = {
   section: 'Section'
 };
 
+let ffCover = ''; // cover picture URL of the form being edited
 let ffFields = []; // working list of fields while the builder modal is open
 let ffIsQuiz = false;
 let ffBranching = false; // section routing on/off while the builder modal is open
@@ -120,6 +121,7 @@ function openFormBuilder() {
   document.getElementById('ff-eid').value = '';
   document.getElementById('ff-title').value = '';
   document.getElementById('ff-desc').value = '';
+  ffCover = ''; ffRenderCover();
   document.getElementById('ff-status').value = 'draft';
   document.getElementById('ff-isquiz').checked = false;
   document.getElementById('ff-multistep').checked = false;
@@ -150,6 +152,7 @@ function editCustomForm(id) {
   document.getElementById('ff-eid').value = f.id;
   document.getElementById('ff-title').value = f.title || '';
   document.getElementById('ff-desc').value = f.description || '';
+  ffCover = f.coverImage || ''; ffRenderCover();
   document.getElementById('ff-status').value = f.status || 'draft';
   document.getElementById('ff-isquiz').checked = !!f.isQuiz;
   document.getElementById('ff-multistep').checked = !!f.multiStep && !f.branching;
@@ -177,6 +180,52 @@ function editCustomForm(id) {
   if(!ffFields.length) addFormFieldRow();
   renderFieldRows();
   openFM('ffm');
+}
+
+
+/*===== PICTURES (form cover + per question/section) — uploaded with the same ImgBB uploader =====*/
+function ffSafeImg(u) { return /^https?:\/\/[^\s"'<>]+$/i.test(u || '') ? u : ''; }
+function ffRenderCover() {
+  const box = document.getElementById('ff-cover-box');
+  if(!box) return;
+  const u = ffSafeImg(ffCover);
+  box.innerHTML = u
+    ? `<img src="${u}" style="max-width:100%;max-height:150px;border-radius:10px;border:1px solid var(--bdr);display:block;margin-bottom:8px;">
+       <button type="button" class="qf-addopt" onclick="document.getElementById('ff-cover-file').click()">🖼️ Change picture</button>
+       <button type="button" class="qf-addopt" onclick="ffCover='';ffRenderCover()" style="color:#f87171;">✕ Remove</button>`
+    : `<button type="button" class="qf-addopt" onclick="document.getElementById('ff-cover-file').click()">🖼️ Add cover picture</button>`;
+}
+async function ffCoverChosen(input) {
+  const file = input.files[0]; input.value = '';
+  if(!file) return;
+  if(!file.type.startsWith('image/')) return toast('Choose an image file', true);
+  const box = document.getElementById('ff-cover-box');
+  box.innerHTML = '<span style="font-size:.8rem;">⏳ Uploading…</span>';
+  const r = await uploadToImgBB(file);
+  if(r.success) { ffCover = r.url; toast('Picture added'); }
+  else toast('Upload failed — try again', true);
+  ffRenderCover();
+}
+function ffImgHtml(f) {
+  const u = ffSafeImg(f.image);
+  return `<div style="margin:8px 0 2px;">
+    ${u ? `<img src="${u}" style="max-width:100%;max-height:120px;border-radius:8px;border:1px solid var(--bdr);display:block;margin-bottom:6px;">` : ''}
+    <button type="button" class="qf-addopt" onclick="ffPickImg('${f.id}')">🖼️ ${u ? 'Change picture' : 'Add picture'}</button>
+    ${u ? `<button type="button" class="qf-addopt" onclick="ffRemoveImg('${f.id}')" style="color:#f87171;">✕ Remove</button>` : ''}
+    <input type="file" accept="image/*" id="ff-img-${f.id}" style="display:none;" onchange="ffImgChosen(this,'${f.id}')">
+  </div>`;
+}
+function ffPickImg(fid) { const el = document.getElementById('ff-img-' + fid); if(el) el.click(); }
+function ffRemoveImg(fid) { const f = ffFields.find(x => x.id === fid); if(f) { delete f.image; renderFieldRows(); } }
+async function ffImgChosen(input, fid) {
+  const file = input.files[0]; input.value = '';
+  if(!file) return;
+  if(!file.type.startsWith('image/')) return toast('Choose an image file', true);
+  toast('Uploading picture…');
+  const r = await uploadToImgBB(file);
+  const f = ffFields.find(x => x.id === fid);
+  if(r.success && f) { f.image = r.url; toast('Picture added'); renderFieldRows(); }
+  else toast('Upload failed — try again', true);
 }
 
 /*===== FIELD ROW MANAGEMENT =====*/
@@ -448,6 +497,7 @@ function renderFieldRows() {
         <input class="fi" type="text" value="${(f.label || '').replace(/"/g, '&quot;')}"
           placeholder="Section title" onchange="updateFieldProp('${f.id}', 'label', this.value)" style="margin-bottom:8px;font-weight:700;">
         <textarea class="fi" placeholder="Description (message, instructions, group link…)" onchange="updateFieldProp('${f.id}', 'description', this.value)" style="min-height:50px;">${(f.description || '')}</textarea>
+        ${ffImgHtml(f)}
         ${ffBranching ? `
         <div class="fg" style="margin:10px 0 0;">
           <label>After this section</label>
@@ -509,6 +559,7 @@ function renderFieldRows() {
         </div>
         <input class="fi" type="text" value="${(f.label || '').replace(/"/g, '&quot;')}"
           placeholder="Question" onchange="updateFieldProp('${f.id}', 'label', this.value)" style="margin-bottom:8px;">
+        ${ffImgHtml(f)}
         ${optionsHtml}
         ${pointsHtml}
         <div class="chk-wrap">
@@ -559,7 +610,7 @@ async function saveCustomForm() {
     ffCleanRouting();
     if(!ffFields.some(f => f.type === 'section')) return toast("Routing needs at least one section", true);
   }
-  const formData = { multiStep, branching, title, description, status, isQuiz, duration, startAt, endAt, closedMessage, thankYouTitle, thankYouMessage, fields: ffFields };
+  const formData = { multiStep, branching, title, description, coverImage: ffCover || '', status, isQuiz, duration, startAt, endAt, closedMessage, thankYouTitle, thankYouMessage, fields: ffFields };
   if(!eid) { formData.ownerUid = faUser ? faUser.uid : ''; formData.ownerEmail = faUser ? (faUser.email || '') : ''; formData.editors = []; formData.editorCodes = []; }
   const result = eid ? await updateCustomForm(eid, formData) : await addCustomForm(formData);
 

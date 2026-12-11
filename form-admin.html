@@ -198,6 +198,10 @@ select.fi{cursor:pointer}
 
     <div class="fg"><label>Form title *</label><input class="fi" type="text" id="ff-title" placeholder="e.g. Volunteer Sign-up"></div>
     <div class="fg"><label>Description</label><textarea class="fi" id="ff-desc" placeholder="Shown at the top of the form"></textarea></div>
+    <div class="fg"><label>Cover picture (optional)</label>
+      <div id="ff-cover-box"></div>
+      <input type="file" accept="image/*" id="ff-cover-file" style="display:none;" onchange="ffCoverChosen(this)">
+    </div>
     <div class="fg"><label>Status</label>
       <select class="fi" id="ff-status">
         <option value="draft">Draft</option>
@@ -304,7 +308,7 @@ select.fi{cursor:pointer}
 <script src="data.js?v=13"></script>
 <script src="admin-log.js"></script>
 <script src="admin-auth.js?v=2"></script>
-<script src="form-admin.js?v=8"></script>
+<script src="form-admin.js?v=9"></script>
 <script src="fx.js"></script>
 <script src="pwa.js"></script>
 </body>

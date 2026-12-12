@@ -2,12 +2,7 @@ console.log("🚀 form-admin.js loaded");
 
 /*===== FORM ADMIN LOGIN (real Firebase Auth — no password stored here) =====*/
 const FORM_ADMIN_EMAIL = "talentversebd5@gmail.com";
-
-const FORM_ALLOWED = [
-  FORM_ADMIN_EMAIL,
-  "talentversebangladesh@gmail.com",
-  "tvbd.management@gmail.com"
-];
+const FORM_ALLOWED = [FORM_ADMIN_EMAIL, "talentversebangladesh@gmail.com"];
 
 /*===== TOAST (self-contained, no dependency on main.js) =====*/
 function toast(msg, isErr = false) {
@@ -859,8 +854,22 @@ const SH_HOOK_RE = /^https:\/\/script\.google\.com\/macros\/s\/[^\s]+\/exec$/;
 const SHEET_SCRIPT_CODE = "/* TVBD Form -> Google Sheets sync. */\nfunction doGet(e) {\n  return ContentService.createTextOutput('TVBD Sheets sync is running!');\n}\n\nfunction doPost(e) {\n  var out;\n  try {\n    var d = JSON.parse(e.postData.contents);\n    var rows = (d.rows || []).slice(0, 500);\n    var props = PropertiesService.getScriptProperties();\n    var known = JSON.parse(props.getProperty('ids') || '[]');\n    if (d.action === 'create') {\n      var ss = SpreadsheetApp.create(String(d.title || 'Responses').slice(0, 90));\n      var sh = ss.getSheets()[0];\n      sh.setName('Responses');\n      known.push(ss.getId());\n      props.setProperty('ids', JSON.stringify(known));\n      write_(sh, d.headers, rows, false);\n      share_(ss, d.share);\n      out = { ok: true, sheetId: ss.getId(), sheetUrl: ss.getUrl() };\n    } else if (d.action === 'append' || d.action === 'replace' || d.action === 'share') {\n      if (known.indexOf(d.sheetId) < 0) throw new Error('unknown sheet');\n      var ss2 = SpreadsheetApp.openById(d.sheetId);\n      if (d.action === 'share') share_(ss2, d.share);\n      else write_(ss2.getSheets()[0], d.headers, rows, d.action === 'replace');\n      out = { ok: true };\n    } else {\n      out = { ok: false, error: 'bad action' };\n    }\n  } catch (err) {\n    out = { ok: false, error: String(err) };\n  }\n  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction share_(ss, emails) {\n  (emails || []).slice(0, 10).forEach(function (m) {\n    m = String(m).trim();\n    if (/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(m)) ss.addEditor(m);\n  });\n}\n\nfunction write_(sh, headers, rows, clear) {\n  var lock = LockService.getScriptLock();\n  lock.waitLock(25000);\n  try {\n    if (clear) sh.clear();\n    var lastCol = sh.getLastColumn();\n    var cur = lastCol ? sh.getRange(1, 1, 1, lastCol).getValues()[0] : [];\n    var map = headers.map(function (h) {\n      var i = cur.indexOf(h);\n      if (i < 0) { cur.push(h); i = cur.length - 1; }\n      return i;\n    });\n    sh.getRange(1, 1, 1, cur.length).setValues([cur]).setFontWeight('bold');\n    sh.setFrozenRows(1);\n    var data = rows.map(function (r) {\n      var a = [];\n      for (var k = 0; k < cur.length; k++) a.push('');\n      r.forEach(function (v, k) {\n        if (typeof v === 'string' && /^[=+\\-@]/.test(v)) v = \"'\" + v;\n        a[map[k]] = v;\n      });\n      return a;\n    });\n    if (data.length) sh.getRange(sh.getLastRow() + 1, 1, data.length, cur.length).setValues(data);\n  } finally {\n    lock.release();\n  }\n}\n";
 
 async function shPost(url, payload) {
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
-  const j = await r.json();
+  url = String(url || '').trim();
+  let r;
+  try {
+    r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+  } catch(e) {
+    // find out WHY it failed: can the link be opened at all?
+    let reach = false;
+    try { const g = await fetch(url, { method: 'GET' }); reach = g.ok; } catch(e2) {}
+    if(!/^https:\/\/script\.google\.com\/macros\/s\/[^\/]+\/exec$/.test(url))
+      throw new Error('Wrong link. It must look like https://script.google.com/macros/s/…/exec (yours ends: …' + url.slice(-18) + ')');
+    if(!reach) throw new Error('The Apps Script link cannot be opened from this page. Re-deploy with "Who has access: Anyone" and save the /exec link again.');
+    throw new Error('The link opens, but saving was blocked. In Apps Script run authorize() once (Allow permissions), then Deploy → New version. Link ends: …' + url.slice(-18));
+  }
+  const txt = await r.text();
+  let j;
+  try { j = JSON.parse(txt); } catch(e) { throw new Error('Script answered with a non-JSON page (' + txt.replace(/<[^>]+>/g, ' ').trim().slice(0, 120) + ')'); }
   if(!j.ok) throw new Error(j.error || 'Sheet error');
   return j;
 }

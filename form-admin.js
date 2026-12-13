@@ -239,12 +239,12 @@ function ffImportTime(v) {
   const d = new Date(v);
   return isNaN(d.getTime()) ? null : ffTsToLocalInput(d.getTime());
 }
-// correct answer may be the option text, a letter (A-D) or a 1-based number
+// correct answer may be the option text, a letter (A-D) or a number counted from 0 (0 = first option)
 function ffImportPick(options, v) {
-  if(typeof v === 'number') return options[v - 1] || '';
+  if(typeof v === 'number') return options[v] || '';
   v = String(v ?? '').trim();
   if(/^[A-Za-z]$/.test(v) && !options.includes(v)) return options[v.toUpperCase().charCodeAt(0) - 65] || '';
-  if(/^\d+$/.test(v) && !options.includes(v)) return options[parseInt(v) - 1] || '';
+  if(/^\d+$/.test(v) && !options.includes(v)) return options[parseInt(v)] || '';
   return options.includes(v) ? v : '';
 }
 
@@ -260,6 +260,7 @@ function ffParseImport(d) {
     const label = String(q.label ?? q.question ?? q.title ?? '').trim();
     if(!label) throw new Error(`Question ${n}: text is missing`);
     const f = newField(type);
+    f.type = type;
     f.label = label;
     f.description = String(q.description ?? '').trim();
     if(type === 'section') { delete f.options; return f; }

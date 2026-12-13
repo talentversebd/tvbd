@@ -136,6 +136,8 @@ select.fi{cursor:pointer}
       <img src="logo.jpg" alt="Logo">
       <span class="ttl">Form Builder<span class="sub">Custom forms — separate from the main site admin</span></span>
       <button class="lb-btn" id="sl-open-btn" style="display:none;" onclick="openSheetLinks()">📊 Sheet links</button>
+      <button class="lb-btn" onclick="document.getElementById('ff-import-file').click()">📥 Import JSON</button>
+      <input type="file" id="ff-import-file" accept=".json,application/json,text/plain" style="display:none;" onchange="ffImportFile(this)">
       <button class="add-btn" onclick="openFormBuilder()">+ New Form</button>
       <button class="lb-btn" onclick="doFormAdminLogout()">Logout</button>
     </div>
@@ -308,7 +310,7 @@ select.fi{cursor:pointer}
 <script src="data.js?v=13"></script>
 <script src="admin-log.js"></script>
 <script src="admin-auth.js?v=2"></script>
-<script src="form-admin.js?v=10"></script>
+<script src="form-admin.js?v=11"></script>
 <script src="fx.js"></script>
 <script src="pwa.js"></script>
 </body>

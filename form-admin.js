@@ -228,6 +228,99 @@ async function ffImgChosen(input, fid) {
   else toast('Upload failed — try again', true);
 }
 
+
+/*===== IMPORT A READY-MADE FORM FROM A JSON FILE (opens in the builder so you can edit, then Save) =====*/
+const FF_TYPE_ALIAS = { short: 'short', text: 'short', shorttext: 'short', paragraph: 'paragraph', textarea: 'paragraph', longtext: 'paragraph',
+  mcq: 'mcq', radio: 'mcq', multiplechoice: 'mcq', multiple_choice: 'mcq', checkbox: 'checkbox', checkboxes: 'checkbox',
+  dropdown: 'dropdown', select: 'dropdown', file: 'file', image: 'file', section: 'section' };
+
+function ffImportTime(v) {
+  if(v === undefined || v === null || v === '') return '';
+  const d = new Date(v);
+  return isNaN(d.getTime()) ? null : ffTsToLocalInput(d.getTime());
+}
+// correct answer may be the option text, a letter (A-D) or a 1-based number
+function ffImportPick(options, v) {
+  if(typeof v === 'number') return options[v - 1] || '';
+  v = String(v ?? '').trim();
+  if(/^[A-Za-z]$/.test(v) && !options.includes(v)) return options[v.toUpperCase().charCodeAt(0) - 65] || '';
+  if(/^\d+$/.test(v) && !options.includes(v)) return options[parseInt(v) - 1] || '';
+  return options.includes(v) ? v : '';
+}
+
+function ffParseImport(d) {
+  const list = d.questions || d.fields;
+  if(!Array.isArray(list) || !list.length) throw new Error('No "questions" list found');
+  if(list.length > 200) throw new Error('Too many questions (max 200)');
+  const isQuiz = !!(d.quiz ?? d.isQuiz);
+  const fields = list.map((q, i) => {
+    const n = i + 1;
+    const type = FF_TYPE_ALIAS[String(q.type || 'short').toLowerCase().replace(/[\s-]/g, '')];
+    if(!type) throw new Error(`Question ${n}: unknown type "${q.type}"`);
+    const label = String(q.label ?? q.question ?? q.title ?? '').trim();
+    if(!label) throw new Error(`Question ${n}: text is missing`);
+    const f = newField(type);
+    f.label = label;
+    f.description = String(q.description ?? '').trim();
+    if(type === 'section') { delete f.options; return f; }
+    f.required = !!q.required;
+    if(['mcq', 'checkbox', 'dropdown'].includes(type)) {
+      const opts = (q.options || q.choices || []).map(o => String(o).trim()).filter(Boolean);
+      if(opts.length < 2) throw new Error(`Question ${n}: needs at least 2 options`);
+      f.options = opts;
+      f.points = Number.isFinite(+q.points) && q.points !== undefined ? +q.points : 1;
+      if(isQuiz) {
+        const c = q.correct ?? q.answer ?? q.correctAnswer;
+        if(type === 'checkbox') {
+          f.correctAnswers = (Array.isArray(c) ? c : [c]).map(x => ffImportPick(opts, x)).filter(Boolean);
+          if(!f.correctAnswers.length) throw new Error(`Question ${n}: correct answer(s) not found in options`);
+        } else {
+          f.correctAnswer = ffImportPick(opts, c);
+          if(!f.correctAnswer) throw new Error(`Question ${n}: correct answer not found in options`);
+        }
+      }
+    } else { f.options = []; }
+    if(q.image) f.image = String(q.image);
+    return f;
+  });
+  if(!fields.some(f => f.type !== 'section')) throw new Error('Only sections found, add questions');
+  const startAt = ffImportTime(d.startAt), endAt = ffImportTime(d.endAt);
+  if(startAt === null || endAt === null) throw new Error('startAt / endAt is not a valid date (use like 2026-12-20T10:00)');
+  return { title: String(d.title || '').trim(), description: String(d.description || '').trim(), isQuiz, fields, startAt, endAt,
+    duration: d.durationMinutes ?? d.duration ?? '', closedMessage: String(d.closedMessage || ''), thankYouTitle: String(d.thankYouTitle || ''),
+    thankYouMessage: String(d.thankYouMessage || ''), cover: d.coverImage ? String(d.coverImage) : '' };
+}
+
+function ffImportFile(input) {
+  const file = input.files[0]; input.value = '';
+  if(!file) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const p = ffParseImport(JSON.parse(String(rd.result).replace(/^\uFEFF/, '')));
+      openFormBuilder();
+      document.getElementById('ffm-title').textContent = 'Create Form (imported — review, then Save)';
+      document.getElementById('ff-title').value = p.title;
+      document.getElementById('ff-desc').value = p.description;
+      document.getElementById('ff-isquiz').checked = p.isQuiz;
+      onToggleQuizMode(p.isQuiz);
+      document.getElementById('ff-duration').value = p.isQuiz && p.duration ? p.duration : '';
+      document.getElementById('ff-startat').value = p.startAt;
+      document.getElementById('ff-endat').value = p.endAt;
+      document.getElementById('ff-closedmsg').value = p.closedMessage;
+      document.getElementById('ff-thankyoutitle').value = p.thankYouTitle;
+      document.getElementById('ff-thankyoumsg').value = p.thankYouMessage;
+      ffCover = /^https?:\/\//i.test(p.cover) ? p.cover : ''; ffRenderCover();
+      ffFields = p.fields;
+      renderFieldRows();
+      toast(`Imported ${p.fields.filter(f => f.type !== 'section').length} questions — check and press Save`);
+    } catch(e) {
+      toast('Import failed: ' + (e.message || e), true);
+    }
+  };
+  rd.readAsText(file);
+}
+
 /*===== FIELD ROW MANAGEMENT =====*/
 function newField(type) {
   if(type === 'section') return { id: genFieldId(), type: 'section', label: '', description: '' };

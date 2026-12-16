@@ -206,15 +206,40 @@ async function initPublicForm() {
   }
 
   pfForm = form;
+
+  // Timed exam: remember when this browser started, so a refresh does NOT reset the timer
+  let pfExamKey = null, pfSavedStart = 0;
+  if(form.isQuiz && form.duration) {
+    pfExamKey = 'tvbd_exam_' + form.id;
+    try {
+      const st = JSON.parse(localStorage.getItem(pfExamKey) || 'null');
+      if(st && st.start) pfSavedStart = st.start;
+      if(st && st.done) pfSavedStart = -1;
+    } catch(e) {}
+    const leftMs = pfSavedStart > 0 ? (form.duration * 60000 - (Date.now() - pfSavedStart)) : 1;
+    if(pfSavedStart === -1 || leftMs <= 0) {
+      document.getElementById('pf-closed-title').textContent = form.title;
+      document.getElementById('pf-closed-msg').textContent = pfSavedStart === -1
+        ? 'You have already submitted this exam from this device.'
+        : 'Your time for this exam has ended.';
+      return showPfState('pf-closed');
+    }
+    if(!pfSavedStart) {
+      pfSavedStart = Date.now();
+      try { localStorage.setItem(pfExamKey, JSON.stringify({ start: pfSavedStart })); } catch(e) {}
+    }
+    window.pfExamKey = pfExamKey;
+  }
+
   document.getElementById('pf-title').textContent = form.title;
   document.getElementById('pf-cover').innerHTML = pfImg(form.coverImage, 'pf-cover-img');
   document.getElementById('pf-desc').innerHTML = linkify(form.description || '');
   renderPfFields();
   showPfState('pf-form-view');
-  window.pfStartedAt = Date.now();   // quiz timing: when the participant opened the form
+  window.pfStartedAt = pfSavedStart > 0 ? pfSavedStart : Date.now();   // quiz timing: when the participant opened the form
 
   if(form.isQuiz && form.duration) {
-    pfSecondsLeft = form.duration * 60;
+    pfSecondsLeft = Math.max(1, Math.ceil(form.duration * 60 - (Date.now() - pfSavedStart) / 1000));
     document.getElementById('pf-timer').classList.remove('pf-hidden');
     updatePfTimerText();
     pfTimerInterval = setInterval(() => {
@@ -602,6 +627,7 @@ async function submitCustomForm() {
           ${!r.correct ? `<div class="pf-rev-line pf-rev-correct">Correct answer: ${r.correctAnswer}</div>` : ''}
         </div>`).join('');
     }
+    try { if(window.pfExamKey) localStorage.setItem(window.pfExamKey, JSON.stringify({ done: 1 })); } catch(e) {}
     showPfState('pf-thanks');
   } else {
     toast("Something went wrong. Please try again.", true);

@@ -176,6 +176,10 @@ function linkify(text) {
   });
 }
 
+// The public form page only needs ONE document. Skip data.js's site-wide preload
+// (home, olympiads, gallery, news, quizzes) so the form opens fast and costs fewer reads.
+window.loadAllData = async function(){ cache.loaded = true; };
+
 async function initPublicForm() {
   const params = new URLSearchParams(window.location.search);
   const id = params.get('id');

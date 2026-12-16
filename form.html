@@ -96,6 +96,7 @@ textarea.pf-input{min-height:90px;resize:vertical}
     <div class="ei">⚠️</div>
     <h2>Form Not Available</h2>
     <p>This form doesn't exist or isn't accepting responses right now.</p>
+    <p style="margin-top:14px"><button type="button" class="pf-navbtn pf-primary" onclick="location.reload()" style="max-width:200px">↻ Try again</button></p>
   </div>
 
   <div id="pf-closed" class="pf-state pf-hidden">
@@ -180,7 +181,12 @@ async function initPublicForm() {
   const id = params.get('id');
   if(!id) return showPfState('pf-notfound');
 
-  const form = await getCustomFormById(id);
+  // Retry a few times: the first read can fail on slow/unstable mobile networks
+  let form = null;
+  for(let i = 0; i < 5 && !form; i++) {
+    form = await getCustomFormById(id);
+    if(!form) await new Promise(r => setTimeout(r, 1000 + i * 700));
+  }
   if(!form) return showPfState('pf-notfound');
 
   const avail = getFormAvailability(form);

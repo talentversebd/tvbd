@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#05060b">
 <title>Room – TalentVerse Meet</title>
 <link rel="icon" href="../logo.jpg">
-<link rel="stylesheet" href="meet.css?v=4">
+<link rel="stylesheet" href="meet.css?v=5">
 </head>
 <body>
 
@@ -39,17 +39,23 @@
     <aside class="side hidden" id="side">
       <div class="tabs"><button id="tab-chat" class="on">Chat</button><button id="tab-ppl">People</button></div>
       <div class="pane" id="pane-chat"><div class="msgs" id="msgs"></div></div>
+      <div class="notice hidden" id="chat-off" style="margin:8px">Chat is turned off by the host.</div>
       <div class="cin" id="cin"><input id="chat-in" maxlength="400" placeholder="Write a message…"><button class="btn sm" id="chat-send">Send</button></div>
       <div class="pane hidden" id="pane-ppl"></div>
     </aside>
   </div>
+  <div class="pop hidden" id="react-pop"></div>
+  <div class="pop hidden" id="more-pop"></div>
+  <div class="reacts" id="reacts"></div>
   <div class="bar">
     <button class="cb" id="b-mic" title="Microphone">🎤</button>
     <button class="cb" id="b-cam" title="Camera">📷</button>
     <button class="cb" id="b-scr" title="Share screen">🖥️</button>
     <button class="cb" id="b-hand" title="Raise hand">✋</button>
+    <button class="cb" id="b-react" title="Reactions">😊</button>
     <button class="cb" id="b-chat" title="Chat">💬<span class="dot hidden" id="chat-dot">0</span></button>
     <button class="cb" id="b-ppl" title="People">👥<span class="dot hidden" id="hand-dot">0</span></button>
+    <button class="cb" id="b-more" title="More">⋯</button>
     <button class="cb leave" id="b-leave">Leave</button>
   </div>
 </div>
@@ -59,6 +65,6 @@
 <script type="module" src="../firebase-config.js"></script>
 <script src="config.js"></script>
 <script src="common.js?v=1"></script>
-<script src="room.js?v=3"></script>
+<script src="room.js?v=4"></script>
 </body>
 </html>

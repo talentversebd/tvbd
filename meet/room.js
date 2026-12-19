@@ -6,6 +6,7 @@
   let USER = null, ROOM = null, hintRole = 'audience', lk = null, joined = false;
   let pre = { mic: true, cam: true, stream: null };
   let LOBBY = [], lobbyUnsub = null, lobbyUnsubSelf = null, seenWaiting = new Set();
+  let handTs = new Map(), spotId = null, chatOff = false, audioOnly = false, joinAlerts = true, joinedAt = 0, lastReact = 0;
   let hands = new Set(), unreadChat = 0, sideTab = 'chat', sideOpen = false, hbTimer = null, roomUnsub = null;
   const tiles = new Map();           // identity -> tile element
   const L = () => window.LivekitClient;
@@ -142,7 +143,7 @@
       lk = new (L().Room)({ adaptiveStream: true, dynacast: true });
       bindEvents();
       await lk.connect(window.MEET_CONFIG.livekitUrl, t.token);
-      joined = true; window.__lk = lk;
+      joined = true; window.__lk = lk; joinedAt = Date.now();
       $('c-title').textContent = ROOM.title || 'Room';
       show('v-call');
       const wantPub = t.canPublish;
@@ -174,8 +175,22 @@
   /* ---------- LiveKit events ---------- */
   function bindEvents() {
     const E = L().RoomEvent;
-    lk.on(E.ParticipantConnected, renderAll)
-      .on(E.ParticipantDisconnected, p => { hands.delete(p.identity); renderAll(); })
+    lk.on(E.ParticipantConnected, p => {
+        if (myRole() === 'host') {
+          // late joiners learn the current spotlight / chat mode
+          if (spotId) sendData('spot', { id: spotId });
+          if (chatOff) sendData('chatmode', { off: true });
+          if (joinAlerts && Date.now() - joinedAt > 3000) mToast('➕ ' + (p.name || p.identity) + ' joined');
+        }
+        renderAll();
+      })
+      .on(E.TrackPublished, (pub) => { if (audioOnly) applyAudioOnly(); })
+      .on(E.ParticipantDisconnected, p => {
+        hands.delete(p.identity); handTs.delete(p.identity);
+        if (spotId === p.identity) spotId = null;
+        if (myRole() === 'host' && joinAlerts) mToast('➖ ' + (p.name || p.identity) + ' left');
+        renderAll();
+      })
       .on(E.TrackSubscribed, (track) => { if (track.kind === 'audio') { const el = track.attach(); el.style.display = 'none'; document.body.appendChild(el); } renderAll(); })
       .on(E.TrackUnsubscribed, (track) => { track.detach(); renderAll(); })
       .on(E.TrackMuted, renderAll).on(E.TrackUnmuted, renderAll)
@@ -206,7 +221,7 @@
   async function onMyPermissions(prev) {
     const wasMic = !prev || srcOk({ permissions: prev }, 2, 'MICROPHONE'), wasCam = !prev || srcOk({ permissions: prev }, 1, 'CAMERA');
     const lp0 = lk.localParticipant;
-    if (!wasMic && micOk(lp0)) { mToast('The host allowed your microphone. Tap 🎤 to speak.'); if (handUp) { setHandBtn(false); sendData('hand', { on: false }); hands.delete(lp0.identity); } }
+    if (!wasMic && micOk(lp0)) { mToast('The host allowed your microphone. Tap 🎤 to speak.'); if (handUp) { setHandBtn(false); sendData('hand', { on: false }); hands.delete(lp0.identity); handTs.delete(lp0.identity); } }
     if (wasMic && !micOk(lp0)) mToast('The host turned off your microphone.', true);
     if (!wasCam && camOk(lp0)) mToast('The host allowed your camera. Tap 📷 to turn it on.');
     if (wasCam && !camOk(lp0)) mToast('The host turned off your camera.', true);
@@ -249,7 +264,7 @@
       el.querySelector('.nm').textContent = nm;
       el.querySelector('.av').textContent = initial(p.name || p.identity);
       const role = roleOf(p);
-      el.querySelector('.st').innerHTML = (role === 'host' ? '<span>Host</span>' : '') + (p.isMicrophoneEnabled ? '' : '<span>🔇</span>') + (hands.has(p.identity) ? '<span>✋</span>' : '');
+      el.querySelector('.st').innerHTML = (role === 'host' ? '<span>Host</span>' : '') + (p.isMicrophoneEnabled ? '' : '<span>🔇</span>') + (hands.has(p.identity) ? '<span>✋' + handNo(p.identity) + '</span>' : '');
       const pub = p.getTrackPublication(Track.Source.Camera);
       const tr = pub && pub.track && !pub.isMuted ? pub.track : null;
       let v = el.querySelector('video');
@@ -259,6 +274,9 @@
       } else { if (v) v.remove(); el._t = null; el.querySelector('.av').style.display = ''; }
     });
     tiles.forEach((el, id) => { if (!keep.has(id)) { el.remove(); tiles.delete(id); } });
+    if (spotId && !tiles.has(spotId)) spotId = null;
+    tiles.forEach((el, id) => el.classList.toggle('spot', id === spotId));
+    grid.classList.toggle('hasspot', !!spotId);
     grid.classList.toggle('one', tiles.size === 1);
     renderPeople();
     const badge = hands.size + (myRole() === 'host' ? LOBBY.length : 0);
@@ -268,22 +286,23 @@
   function renderPeople() {
     if (!lk) return;
     const iAmHost = myRole() === 'host';
-    const rows = allParticipants().map(p => {
+    const rows = allParticipants().sort((a, b) => (handTs.get(a.identity) || Infinity) - (handTs.get(b.identity) || Infinity)).map(p => {
       const role = roleOf(p), stage = onStage(p), self = p.isLocal;
       let acts = '';
       if (iAmHost && !self) {
         if (ROOM.mode === 'seminar') acts += stage ? `<button class="btn sm ghost" data-a="demote" data-i="${mEsc(p.identity)}">To audience</button>` : `<button class="btn sm green" data-a="promote" data-i="${mEsc(p.identity)}">Bring on stage</button>`;
+        if (stage) acts += `<button class="btn sm ghost" data-s="${spotId === p.identity ? '' : mEsc(p.identity)}">${spotId === p.identity ? '📌 Unpin' : '📌 Spotlight'}</button>`;
         if (role !== 'host' && stage) {
           acts += micOk(p) ? `<button class="btn sm ghost" data-a="lockuser" data-k="mic" data-i="${mEsc(p.identity)}">🔇 Mute</button>` : `<button class="btn sm green" data-a="allowuser" data-k="mic" data-i="${mEsc(p.identity)}">🎤 Allow mic</button>`;
           acts += camOk(p) ? `<button class="btn sm ghost" data-a="lockuser" data-k="cam" data-i="${mEsc(p.identity)}">🚫 Cam off</button>` : `<button class="btn sm green" data-a="allowuser" data-k="cam" data-i="${mEsc(p.identity)}">📷 Allow cam</button>`;
         }
         acts += `<button class="btn sm red" data-a="remove" data-i="${mEsc(p.identity)}">Remove</button>`;
       }
-      return `<div class="pl"><div>${mEsc(p.name || p.identity)}${self ? ' (You)' : ''} ${hands.has(p.identity) ? '✋' : ''}<small>${role === 'host' ? 'Host' : stage && ROOM.mode === 'seminar' ? 'Speaker' : ROOM.mode === 'seminar' ? 'Audience' : 'Participant'}</small></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${acts}</div></div>`;
+      return `<div class="pl"><div>${mEsc(p.name || p.identity)}${self ? ' (You)' : ''} ${hands.has(p.identity) ? '✋' + handNo(p.identity) : ''}<small>${role === 'host' ? 'Host' : stage && ROOM.mode === 'seminar' ? 'Speaker' : ROOM.mode === 'seminar' ? 'Audience' : 'Participant'}</small></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${acts}</div></div>`;
     });
     let top = '';
     if (iAmHost) {
-      top += `<div class="hostctl"><button class="btn sm ghost" data-m="mic">🔇 Mute all</button><button class="btn sm ghost" data-m="cam">🚫 Cameras off</button><button class="btn sm green" data-m="allowmic">🎤 Allow all mics</button><button class="btn sm green" data-m="allowcam">📷 Allow all cams</button></div>`;
+      top += `<div class="hostctl"><button class="btn sm ghost" data-m="mic">🔇 Mute all</button><button class="btn sm ghost" data-m="cam">🚫 Cameras off</button><button class="btn sm green" data-m="allowmic">🎤 Allow all mics</button><button class="btn sm green" data-m="allowcam">📷 Allow all cams</button><button class="btn sm ghost" data-m="lowerhands">✋ Lower all hands</button><button class="btn sm ghost" data-m="chattoggle">${chatOff ? '💬 Turn chat on' : '💬 Turn chat off'}</button>${spotId ? '<button class="btn sm ghost" data-s="">📌 Clear spotlight</button>' : ''}</div>`;
       if (LOBBY.length) {
         top += `<div class="lobby"><div class="lobby-h">Waiting to join (${LOBBY.length}) <button class="btn sm green" data-l="all">Admit all</button></div>` +
           LOBBY.map(x => `<div class="pl"><div>${mEsc(x.name || 'Guest')}<small>${mEsc(x.email || '')}</small></div><div style="display:flex;gap:6px"><button class="btn sm green" data-l="ok" data-u="${mEsc(x.uid)}">Admit</button><button class="btn sm red" data-l="no" data-u="${mEsc(x.uid)}">Deny</button></div></div>`).join('') + '</div>';
@@ -292,7 +311,11 @@
     $('pane-ppl').innerHTML = top + rows.join('');
   }
   $('pane-ppl').addEventListener('click', async e => {
+    const sb = e.target.closest('button[data-s]');
+    if (sb) { spotId = sb.dataset.s || null; sendData('spot', { id: spotId }); renderAll(); return; }
     const mb = e.target.closest('button[data-m]');
+    if (mb && mb.dataset.m === 'lowerhands') { hands.clear(); handTs.clear(); setHandBtn(false); sendData('handsdown', {}); renderAll(); mToast('All hands lowered.'); return; }
+    if (mb && mb.dataset.m === 'chattoggle') { chatOff = !chatOff; sendData('chatmode', { off: chatOff }); refreshChatUi(); renderAll(); mToast(chatOff ? 'Chat is off for participants.' : 'Chat is on.'); return; }
     if (mb) {
       const mk = mb.dataset.m;
       const allow = mk.indexOf('allow') === 0, kind = mk.replace('allow', '');
@@ -336,11 +359,11 @@
   }
   setInterval(syncBtns, 700);
   $('b-mic').onclick = async () => { if (!micOk(lk.localParticipant)) { mToast('The host has locked your microphone. Tap ✋ to ask.', true); return; } try { await lk.localParticipant.setMicrophoneEnabled(!lk.localParticipant.isMicrophoneEnabled); } catch (e) { mToast('Microphone is blocked.', true); } syncBtns(); renderAll(); };
-  $('b-cam').onclick = async () => { if (!camOk(lk.localParticipant)) { mToast('The host has locked your camera. Tap ✋ to ask.', true); return; } try { await lk.localParticipant.setCameraEnabled(!lk.localParticipant.isCameraEnabled); } catch (e) { mToast('Camera is blocked.', true); } syncBtns(); renderAll(); };
+  $('b-cam').onclick = async () => { if (audioOnly) { mToast('Audio-only mode is on. Turn it off in ⋯ to use the camera.', true); return; } if (!camOk(lk.localParticipant)) { mToast('The host has locked your camera. Tap ✋ to ask.', true); return; } try { await lk.localParticipant.setCameraEnabled(!lk.localParticipant.isCameraEnabled); } catch (e) { mToast('Camera is blocked.', true); } syncBtns(); renderAll(); };
   $('b-scr').onclick = async () => { try { await lk.localParticipant.setScreenShareEnabled(!lk.localParticipant.isScreenShareEnabled); } catch (e) {} syncBtns(); renderAll(); };
   let handUp = false;
   function setHandBtn(on) { handUp = on; $('b-hand').classList.toggle('on', on); }
-  $('b-hand').onclick = () => { setHandBtn(!handUp); sendData('hand', { on: handUp }); if (handUp) hands.add(lk.localParticipant.identity); else hands.delete(lk.localParticipant.identity); renderAll(); };
+  $('b-hand').onclick = () => { setHandBtn(!handUp); const ts = Date.now(); sendData('hand', { on: handUp, ts }); const me = lk.localParticipant.identity; if (handUp) { hands.add(me); handTs.set(me, ts); } else { hands.delete(me); handTs.delete(me); } renderAll(); };
   $('b-leave').onclick = () => { if (confirm('Leave this room?')) leave(); };
   $('b-chat').onclick = () => toggleSide('chat'); $('b-ppl').onclick = () => toggleSide('ppl');
   $('tab-chat').onclick = () => setTab('chat'); $('tab-ppl').onclick = () => setTab('ppl');
@@ -348,8 +371,14 @@
   function setTab(t) {
     sideTab = t; sideOpen = true; $('side').classList.remove('hidden');
     $('tab-chat').classList.toggle('on', t === 'chat'); $('tab-ppl').classList.toggle('on', t === 'ppl');
-    $('pane-chat').classList.toggle('hidden', t !== 'chat'); $('cin').classList.toggle('hidden', t !== 'chat'); $('pane-ppl').classList.toggle('hidden', t !== 'ppl');
+    $('pane-chat').classList.toggle('hidden', t !== 'chat'); $('pane-ppl').classList.toggle('hidden', t !== 'ppl');
     if (t === 'chat') { unreadChat = 0; $('chat-dot').classList.add('hidden'); }
+    refreshChatUi();
+  }
+  function refreshChatUi() {
+    const blocked = chatOff && myRole() !== 'host';
+    $('cin').classList.toggle('hidden', sideTab !== 'chat' || blocked);
+    $('chat-off').classList.toggle('hidden', sideTab !== 'chat' || !blocked);
   }
 
   /* ---------- chat / hands (LiveKit data messages) ---------- */
@@ -363,6 +392,7 @@
   }
   $('chat-send').onclick = sendChat; $('chat-in').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
   function sendChat() {
+    if (chatOff && myRole() !== 'host') { mToast('Chat is turned off by the host.', true); return; }
     const t = $('chat-in').value.trim().slice(0, 400); if (!t) return;
     sendData('chat', { t }); addMsg('', t, true); $('chat-in').value = '';
   }
@@ -370,6 +400,7 @@
     let d; try { d = JSON.parse(new TextDecoder().decode(payload)); } catch (e) { return; }
     const id = participant && participant.identity;
     if (topic === 'chat' && d.t) {
+      if (chatOff && !(participant && roleOf(participant) === 'host')) return;
       addMsg((participant && (participant.name || participant.identity)) || 'Guest', String(d.t).slice(0, 400), false);
       if (!(sideOpen && sideTab === 'chat')) { unreadChat++; $('chat-dot').textContent = unreadChat > 9 ? '9+' : unreadChat; $('chat-dot').classList.remove('hidden'); }
     } else if (topic === 'hostmute' && participant && roleOf(participant) === 'host') {
@@ -378,10 +409,75 @@
       if (d.kind === 'cam' && lp.isCameraEnabled) { lp.setCameraEnabled(false).catch(() => {}); mToast('The host turned off cameras. Tap the camera to turn yours on.'); }
       setTimeout(() => { syncBtns(); renderAll(); }, 300);
     } else if (topic === 'hand' && id) {
-      if (d.on) { hands.add(id); if (myRole() === 'host' && participant) mToast('✋ ' + (participant.name || participant.identity) + ' raised a hand'); } else hands.delete(id);
+      if (d.on) { hands.add(id); handTs.set(id, Number(d.ts) || Date.now()); if (myRole() === 'host' && participant) mToast('✋ ' + (participant.name || participant.identity) + ' raised a hand'); } else { hands.delete(id); handTs.delete(id); }
       renderAll();
+    } else if (topic === 'handsdown' && participant && roleOf(participant) === 'host') {
+      hands.clear(); handTs.clear(); setHandBtn(false); renderAll(); mToast('The host lowered all hands.');
+    } else if (topic === 'spot' && participant && roleOf(participant) === 'host') {
+      spotId = d.id ? String(d.id) : null; renderAll();
+    } else if (topic === 'chatmode' && participant && roleOf(participant) === 'host') {
+      chatOff = !!d.off; refreshChatUi(); mToast(chatOff ? 'The host turned chat off.' : 'The host turned chat on.');
+    } else if (topic === 'react' && participant) {
+      floatReact(d.e, participant.name || participant.identity);
     }
   }
+
+  /* ---------- hand order, reactions, audio-only, more menu ---------- */
+  function handNo(id) {
+    const order = Array.from(hands).sort((a, b) => (handTs.get(a) || 0) - (handTs.get(b) || 0));
+    const i = order.indexOf(id); return i >= 0 ? (i + 1) : '';
+  }
+  const REACTS = ['👍', '👏', '❤️', '😂', '🎉', '🙏', '😮'];
+  $('react-pop').innerHTML = REACTS.map(e => '<button data-e="' + e + '">' + e + '</button>').join('');
+  function floatReact(e, name) {
+    if (REACTS.indexOf(e) < 0) return;
+    const box = $('reacts'); if (box.children.length > 24) return;
+    const el = document.createElement('div'); el.className = 'rfloat';
+    el.style.left = (8 + Math.random() * 78) + '%';
+    el.innerHTML = '<span class="re"></span><small></small>';
+    el.querySelector('.re').textContent = e; el.querySelector('small').textContent = String(name || '').slice(0, 16);
+    box.appendChild(el); setTimeout(() => el.remove(), 2800);
+  }
+  $('b-react').onclick = () => { $('more-pop').classList.add('hidden'); $('react-pop').classList.toggle('hidden'); };
+  $('react-pop').addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-e]'); if (!b) return;
+    $('react-pop').classList.add('hidden');
+    const now = Date.now(); if (now - lastReact < 600) return; lastReact = now;
+    const e = b.dataset.e; sendData('react', { e }); floatReact(e, 'You');
+  });
+  function applyAudioOnly() {
+    if (!lk) return;
+    lk.remoteParticipants.forEach(p => p.trackPublications.forEach(pub => {
+      if (pub.kind === 'video' && pub.source === 'camera' && pub.setSubscribed) pub.setSubscribed(!audioOnly);
+    }));
+    if (audioOnly && lk.localParticipant.isCameraEnabled) lk.localParticipant.setCameraEnabled(false).catch(() => {});
+    setTimeout(() => { syncBtns(); renderAll(); }, 300);
+  }
+  function renderMore() {
+    const host = myRole() === 'host';
+    $('more-pop').innerHTML =
+      '<button data-k="audio">' + (audioOnly ? '🎧 Audio only: ON (tap to turn off)' : '🎧 Audio only (save data)') + '</button>' +
+      (host ? '<button data-k="alerts">' + (joinAlerts ? '🔔 Join alerts: ON' : '🔕 Join alerts: OFF') + '</button>' +
+              '<button data-k="end" class="danger">⏹ End meeting for everyone</button>' : '');
+  }
+  $('b-more').onclick = () => { $('react-pop').classList.add('hidden'); renderMore(); $('more-pop').classList.toggle('hidden'); };
+  $('more-pop').addEventListener('click', async ev => {
+    const b = ev.target.closest('button[data-k]'); if (!b) return;
+    const k = b.dataset.k; $('more-pop').classList.add('hidden');
+    if (k === 'audio') {
+      audioOnly = !audioOnly; applyAudioOnly();
+      mToast(audioOnly ? 'Audio only: other cameras are off and yours is off. Screen share still shows.' : 'Cameras are back on.');
+    } else if (k === 'alerts') { joinAlerts = !joinAlerts; mToast(joinAlerts ? 'Join alerts on.' : 'Join alerts off.'); }
+    else if (k === 'end') {
+      if (!confirm('End this meeting for everyone? Nobody will be able to join again.')) return;
+      try { const { doc, updateDoc } = window.firebaseFunctions; await updateDoc(doc(window.firebaseDB, 'meet_rooms', ROOM_ID), { status: 'ended' }); }
+      catch (e) { mToast('Could not end the meeting (' + (e.code || e.message) + ').', true); }
+    }
+  });
+  document.addEventListener('click', ev => {
+    if (!ev.target.closest('#b-react,#react-pop')) $('react-pop').classList.add('hidden');
+    if (!ev.target.closest('#b-more,#more-pop')) $('more-pop').classList.add('hidden');
+  });
 
   /* ---------- attendance (used for certificates later) ---------- */
   function startAttendance(name) {
@@ -397,7 +493,7 @@
     if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
     const was = joined; joined = false;
     try { if (lk) lk.disconnect(); } catch (e) {}
-    lk = null; tiles.clear(); stopPreview();
+    lk = null; tiles.clear(); stopPreview(); spotId = null; chatOff = false; audioOnly = false; hands.clear(); handTs.clear();
     document.querySelectorAll('audio').forEach(a => a.remove());
     if (roomUnsub) { roomUnsub(); roomUnsub = null; }
     if (lobbyUnsub) { lobbyUnsub(); lobbyUnsub = null; }

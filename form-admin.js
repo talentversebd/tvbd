@@ -994,7 +994,13 @@ async function loadSheetLinks() {
 function renderSheetBar(f) {
   const el = document.getElementById('fadm-sheet-bar');
   if(!el) return;
-  if(!canManageForm(f)) { el.innerHTML = ''; return; }
+  if(!canManageForm(f)) {
+    // Collaborators (not the owner / main admin): only an "Open Sheet" link, no link / share / re-sync / unlink.
+    // Google still decides who can really open it (the owner has to share the sheet with their email).
+    const okView = f.sheetId && /^https:\/\/docs\.google\.com\//.test(f.sheetUrl || '');
+    el.innerHTML = okView ? `<a class="add-btn" href="${f.sheetUrl}" target="_blank" rel="noopener" style="text-decoration:none;">📊 Open Sheet</a>` : '';
+    return;
+  }
   if(f.sheetId) {
     const ok = /^https:\/\/docs\.google\.com\//.test(f.sheetUrl || '');
     el.innerHTML = `<span style="font-size:.78rem;color:#34d399;font-weight:700;">📊 Linked to Google Sheets</span>

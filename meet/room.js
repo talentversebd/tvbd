@@ -148,8 +148,8 @@
       const wantPub = t.canPublish;
       applyControlState();
       if (wantPub) {
-        if (pre.mic) await lk.localParticipant.setMicrophoneEnabled(true).catch(() => mToast('Microphone is blocked.', true));
-        if (pre.cam) await lk.localParticipant.setCameraEnabled(true).catch(() => mToast('Camera is blocked.', true));
+        if (pre.mic && micOk(lk.localParticipant)) await lk.localParticipant.setMicrophoneEnabled(true).catch(() => mToast('Microphone is blocked.', true));
+        if (pre.cam && camOk(lk.localParticipant)) await lk.localParticipant.setCameraEnabled(true).catch(() => mToast('Camera is blocked.', true));
       }
       try { await lk.startAudio(); } catch (e) {}
       renderAll();
@@ -195,7 +195,21 @@
   function roleOf(p) { try { return JSON.parse(p.metadata || '{}').role || 'audience'; } catch (e) { return 'audience'; } }
   function onStage(p) { return ROOM.mode === 'meeting' || (p.permissions && p.permissions.canPublish); }
   function iCanPublish() { return !!(lk && lk.localParticipant.permissions && lk.localParticipant.permissions.canPublish); }
+  // Host locks: a person cannot publish mic (source 2) / camera (source 1) unless the host allows it
+  function srcOk(p, n, name) {
+    const a = p && p.permissions && p.permissions.canPublishSources;
+    if (!a || !a.length) return true;
+    return a.indexOf(n) >= 0 || a.indexOf(name) >= 0;
+  }
+  function micOk(p) { return srcOk(p, 2, 'MICROPHONE'); }
+  function camOk(p) { return srcOk(p, 1, 'CAMERA'); }
   async function onMyPermissions(prev) {
+    const wasMic = !prev || srcOk({ permissions: prev }, 2, 'MICROPHONE'), wasCam = !prev || srcOk({ permissions: prev }, 1, 'CAMERA');
+    const lp0 = lk.localParticipant;
+    if (!wasMic && micOk(lp0)) { mToast('The host allowed your microphone. Tap 🎤 to speak.'); if (handUp) { setHandBtn(false); sendData('hand', { on: false }); hands.delete(lp0.identity); } }
+    if (wasMic && !micOk(lp0)) mToast('The host turned off your microphone.', true);
+    if (!wasCam && camOk(lp0)) mToast('The host allowed your camera. Tap 📷 to turn it on.');
+    if (wasCam && !camOk(lp0)) mToast('The host turned off your camera.', true);
     applyControlState();
     if (iCanPublish() && !(prev && prev.canPublish)) {
       mToast('You are now on stage 🎤');
@@ -259,13 +273,17 @@
       let acts = '';
       if (iAmHost && !self) {
         if (ROOM.mode === 'seminar') acts += stage ? `<button class="btn sm ghost" data-a="demote" data-i="${mEsc(p.identity)}">To audience</button>` : `<button class="btn sm green" data-a="promote" data-i="${mEsc(p.identity)}">Bring on stage</button>`;
+        if (role !== 'host' && stage) {
+          acts += micOk(p) ? `<button class="btn sm ghost" data-a="lockuser" data-k="mic" data-i="${mEsc(p.identity)}">🔇 Mute</button>` : `<button class="btn sm green" data-a="allowuser" data-k="mic" data-i="${mEsc(p.identity)}">🎤 Allow mic</button>`;
+          acts += camOk(p) ? `<button class="btn sm ghost" data-a="lockuser" data-k="cam" data-i="${mEsc(p.identity)}">🚫 Cam off</button>` : `<button class="btn sm green" data-a="allowuser" data-k="cam" data-i="${mEsc(p.identity)}">📷 Allow cam</button>`;
+        }
         acts += `<button class="btn sm red" data-a="remove" data-i="${mEsc(p.identity)}">Remove</button>`;
       }
       return `<div class="pl"><div>${mEsc(p.name || p.identity)}${self ? ' (You)' : ''} ${hands.has(p.identity) ? '✋' : ''}<small>${role === 'host' ? 'Host' : stage && ROOM.mode === 'seminar' ? 'Speaker' : ROOM.mode === 'seminar' ? 'Audience' : 'Participant'}</small></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${acts}</div></div>`;
     });
     let top = '';
     if (iAmHost) {
-      top += `<div class="hostctl"><button class="btn sm ghost" data-m="mic">🔇 Mute all</button><button class="btn sm ghost" data-m="cam">🚫 Cameras off</button></div>`;
+      top += `<div class="hostctl"><button class="btn sm ghost" data-m="mic">🔇 Mute all</button><button class="btn sm ghost" data-m="cam">🚫 Cameras off</button><button class="btn sm green" data-m="allowmic">🎤 Allow all mics</button><button class="btn sm green" data-m="allowcam">📷 Allow all cams</button></div>`;
       if (LOBBY.length) {
         top += `<div class="lobby"><div class="lobby-h">Waiting to join (${LOBBY.length}) <button class="btn sm green" data-l="all">Admit all</button></div>` +
           LOBBY.map(x => `<div class="pl"><div>${mEsc(x.name || 'Guest')}<small>${mEsc(x.email || '')}</small></div><div style="display:flex;gap:6px"><button class="btn sm green" data-l="ok" data-u="${mEsc(x.uid)}">Admit</button><button class="btn sm red" data-l="no" data-u="${mEsc(x.uid)}">Deny</button></div></div>`).join('') + '</div>';
@@ -276,10 +294,12 @@
   $('pane-ppl').addEventListener('click', async e => {
     const mb = e.target.closest('button[data-m]');
     if (mb) {
-      const kind = mb.dataset.m;
-      sendData('hostmute', { kind });
-      mToast(kind === 'mic' ? 'Everyone has been muted.' : 'Everyone\'s camera has been turned off.');
-      api({ action: 'muteall', room: ROOM_ID, kind }).catch(() => {});
+      const mk = mb.dataset.m;
+      const allow = mk.indexOf('allow') === 0, kind = mk.replace('allow', '');
+      if (!allow) sendData('hostmute', { kind });
+      mToast(allow ? (kind === 'mic' ? 'Everyone can use the microphone again.' : 'Everyone can use the camera again.')
+                   : (kind === 'mic' ? 'Everyone is muted and locked. Only you can allow a mic.' : 'Everyone\'s camera is off and locked.'));
+      api({ action: allow ? 'allowall' : 'muteall', room: ROOM_ID, kind }).catch(e => mToast('Could not do that (' + e.message + ').', true));
       return;
     }
     const lb = e.target.closest('button[data-l]');
@@ -295,7 +315,7 @@
     const a = b.dataset.a, id = b.dataset.i;
     if (a === 'remove' && !confirm('Remove this person from the room?')) return;
     b.disabled = true;
-    try { await api({ action: a, room: ROOM_ID, identity: id }); if (a === 'promote') hands.delete(id); if (a === 'remove') setLobby(id, 'denied').catch(() => {}); renderAll(); }
+    try { await api({ action: a, room: ROOM_ID, identity: id, kind: b.dataset.k }); if (a === 'promote') hands.delete(id); if (a === 'remove') setLobby(id, 'denied').catch(() => {}); renderAll(); }
     catch (err) { mToast('Could not do that (' + err.message + ').', true); b.disabled = false; }
   });
 
@@ -304,19 +324,19 @@
     const can = iCanPublish();
     ['b-mic', 'b-cam', 'b-scr'].forEach(id => { $(id).classList.toggle('hidden', !can); });
     if (!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)) $('b-scr').classList.add('hidden');
-    $('b-hand').classList.toggle('hidden', can || ROOM.mode !== 'seminar');
+    $('b-hand').classList.toggle('hidden', myRole() === 'host' || (ROOM.mode === 'seminar' && can));
     syncBtns();
   }
   function syncBtns() {
     if (!lk) return;
     const lp = lk.localParticipant;
-    $('b-mic').classList.toggle('off', !lp.isMicrophoneEnabled); $('b-mic').textContent = lp.isMicrophoneEnabled ? '🎤' : '🔇';
-    $('b-cam').classList.toggle('off', !lp.isCameraEnabled); $('b-cam').textContent = lp.isCameraEnabled ? '📷' : '🚫';
+    $('b-mic').classList.toggle('off', !lp.isMicrophoneEnabled); $('b-mic').textContent = !micOk(lp) ? '🔒' : lp.isMicrophoneEnabled ? '🎤' : '🔇';
+    $('b-cam').classList.toggle('off', !lp.isCameraEnabled); $('b-cam').textContent = !camOk(lp) ? '🔒' : lp.isCameraEnabled ? '📷' : '🚫';
     $('b-scr').classList.toggle('on', lp.isScreenShareEnabled);
   }
   setInterval(syncBtns, 700);
-  $('b-mic').onclick = async () => { try { await lk.localParticipant.setMicrophoneEnabled(!lk.localParticipant.isMicrophoneEnabled); } catch (e) { mToast('Microphone is blocked.', true); } syncBtns(); renderAll(); };
-  $('b-cam').onclick = async () => { try { await lk.localParticipant.setCameraEnabled(!lk.localParticipant.isCameraEnabled); } catch (e) { mToast('Camera is blocked.', true); } syncBtns(); renderAll(); };
+  $('b-mic').onclick = async () => { if (!micOk(lk.localParticipant)) { mToast('The host has locked your microphone. Tap ✋ to ask.', true); return; } try { await lk.localParticipant.setMicrophoneEnabled(!lk.localParticipant.isMicrophoneEnabled); } catch (e) { mToast('Microphone is blocked.', true); } syncBtns(); renderAll(); };
+  $('b-cam').onclick = async () => { if (!camOk(lk.localParticipant)) { mToast('The host has locked your camera. Tap ✋ to ask.', true); return; } try { await lk.localParticipant.setCameraEnabled(!lk.localParticipant.isCameraEnabled); } catch (e) { mToast('Camera is blocked.', true); } syncBtns(); renderAll(); };
   $('b-scr').onclick = async () => { try { await lk.localParticipant.setScreenShareEnabled(!lk.localParticipant.isScreenShareEnabled); } catch (e) {} syncBtns(); renderAll(); };
   let handUp = false;
   function setHandBtn(on) { handUp = on; $('b-hand').classList.toggle('on', on); }
@@ -358,7 +378,7 @@
       if (d.kind === 'cam' && lp.isCameraEnabled) { lp.setCameraEnabled(false).catch(() => {}); mToast('The host turned off cameras. Tap the camera to turn yours on.'); }
       setTimeout(() => { syncBtns(); renderAll(); }, 300);
     } else if (topic === 'hand' && id) {
-      if (d.on) hands.add(id); else hands.delete(id);
+      if (d.on) { hands.add(id); if (myRole() === 'host' && participant) mToast('✋ ' + (participant.name || participant.identity) + ' raised a hand'); } else hands.delete(id);
       renderAll();
     }
   }

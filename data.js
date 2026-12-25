@@ -11,9 +11,9 @@ const DEFAULT_HOME = {
   s3n: "64", s3l: "Districts Covered",
   quote: '"Every child in Bangladesh deserves to know about the opportunity that awaits their talent."',
   fdesc: "TalentVerse Bangladesh is the country's most dedicated platform for olympiad information, resources, and community.",
-  femail: "talentversebd5@gmail.com",
+  femail: "talentversebangladesh@gmail.com",
   fphone: "+880 1634-428536",
-  faddr: "Joypurhat, Bangladesh"
+  faddr: "Dhaka, Bangladesh"
 };
 
 /*===== IN-MEMORY CACHE =====*/
@@ -2763,7 +2763,7 @@ async function saveMemberAccess(uid, data) {
     cache.memberAccess = cache.memberAccess || {};
     cache.memberAccess[uid] = data;
     return true;
-  } catch(err) { console.error("Save member access error:", err); return false; }
+  } catch(err) { console.error("Save member access error:", err); window.__maErr = (err && (err.code || err.message)) || "unknown"; return false; }
 }
 
 async function removeMemberAccess(uid) {

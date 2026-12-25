@@ -1345,7 +1345,11 @@ async function saveMemberAccessUI(uid) {
       grantedAt: Date.now()
     });
   }
-  if(!ok) return toast('Save failed! Rules/internet চেক করুন।', true);
+  if(!ok) {
+    let who = '';
+    try { const cu = (window.firebaseAuth && window.firebaseAuth.currentUser) || (typeof tvbdAdminAuth !== 'undefined' && tvbdAdminAuth.user); who = (cu && cu.email) || ''; } catch(e) {}
+    return toast('Save failed: ' + (window.__maErr || 'unknown') + (who ? ' | logged in as: ' + who : ''), true);
+  }
   toast((perms.length || offId) ? 'Saved! ✅' : 'সব অ্যাক্সেস সরানো হয়েছে।');
   closeUserOverlay('member-access-ov');
   closeUserOverlay('user-detail-ov');
@@ -2697,12 +2701,9 @@ async function sendNotificationCampaign() {
     return;
   }
 
-  const urlTail = String((window.NOTIFY_MAILER && window.NOTIFY_MAILER.scriptUrl) || '').slice(-14);
-  const why = failed ? (lastErr === 'Unauthorized'
-      ? ' Reason: Unauthorized — this is the OLD mailer script (or the site still uses the old URL). Site is using a mailer ending: ' + urlTail
-      : /reach the mailer|Failed to fetch/i.test(lastErr)
+  const why = failed ? (/reach the mailer|Failed to fetch/i.test(lastErr)
       ? ' Reason: ' + lastErr + ' — the Apps Script web app is not reachable (Deploy as Web app, access: Anyone).'
-      : /permission|required/i.test(lastErr)
+      : /permission|authoriz/i.test(lastErr)
         ? ' Reason: ' + lastErr + ' — run authorize() once in the Apps Script editor, then Deploy → New version.'
         : ' Reason: ' + lastErr) : '';
   progressText.textContent = `Done! ${sent} sent, ${failed} failed.${why}`;

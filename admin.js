@@ -1330,10 +1330,14 @@ async function saveMemberAccessUI(uid) {
     const dup = Object.entries(getMemberAccessMap()).find(([k, v]) => k !== uid && String(v.officialId || '').toUpperCase() === offId);
     if(dup) return toast('এই Official ID আরেকজনের আছে!', true);
   }
+  const saveBtn = document.querySelector('#member-access-ov button[onclick*="saveMemberAccessUI"]');
+  if(saveBtn) { saveBtn.disabled = true; saveBtn.dataset.t = saveBtn.textContent; saveBtn.textContent = '⏳ Saving… অপেক্ষা করুন'; }
+  toast('Saving… নেট স্লো হলে ১ মিনিট পর্যন্ত লাগতে পারে');
+  const slow = new Promise(r => setTimeout(() => r('__slow'), 60000));
   if(!perms.length && !offId) {
-    ok = await removeMemberAccess(uid);
+    ok = await Promise.race([removeMemberAccess(uid), slow]);
   } else {
-    ok = await saveMemberAccess(uid, {
+    ok = await Promise.race([saveMemberAccess(uid, {
       uid,
       memberCode: u.memberCode || '',
       name: [u.firstName, u.lastName].filter(Boolean).join(' '),
@@ -1343,8 +1347,10 @@ async function saveMemberAccessUI(uid) {
       officialId: offId,
       meetLimit: Math.min(50, Math.max(1, parseInt((document.getElementById('ma-meetlimit') || {}).value, 10) || 1)),
       grantedAt: Date.now()
-    });
+    }), slow]);
   }
+  if(saveBtn) { saveBtn.disabled = false; if(saveBtn.dataset.t) saveBtn.textContent = saveBtn.dataset.t; }
+  if(ok === '__slow') return toast('নেট খুব স্লো — সেভ হয়েছে কিনা কিছুক্ষণ পর লিস্ট রিফ্রেশ করে দেখুন।', true);
   if(!ok) {
     let who = '';
     try { const cu = (window.firebaseAuth && window.firebaseAuth.currentUser) || (typeof tvbdAdminAuth !== 'undefined' && tvbdAdminAuth.user); who = (cu && cu.email) || ''; } catch(e) {}

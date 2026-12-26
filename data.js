@@ -2454,9 +2454,11 @@ async function loadCustomForms() {
   try {
     const snap = await getDocs(query(collection(db, "custom_forms"), orderBy("createdAt", "desc")));
     cache.customForms = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    window.__cfErr = '';
     return cache.customForms;
   } catch(err) {
     console.error("Load custom forms error:", err);
+    window.__cfErr = (err && (err.code || err.message)) || 'unknown';
     cache.customForms = cache.customForms || [];
     return cache.customForms;
   }

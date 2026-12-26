@@ -740,6 +740,10 @@ async function toggleFormStatus(id) {
 function renderFormsTable() {
   const tbody = document.getElementById('fadm-tbl');
   const forms = getCustomForms();
+  if(!forms.length && window.__cfErr) {
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="7">⚠️ ফর্মের তালিকা আনা যায়নি (${window.__cfErr}) — নেট বা Rules সমস্যা হতে পারে।<br><button class="add-btn" style="margin-top:10px;" onclick="faReloadForms()">🔄 আবার চেষ্টা করো</button></td></tr>`;
+    return;
+  }
   if(!forms.length) {
     tbody.innerHTML = `<tr class="empty-row"><td colspan="7">${faFull || !faSharedOnly ? 'No forms yet. Click "+ New Form" to create one.' : 'No forms shared with you yet.'}</td></tr>`;
     return;
@@ -1195,4 +1199,11 @@ async function removeShareEditor(i) {
   const r = await updateCustomForm(f.id, { editors, editorCodes: codes });
   if(r.success) { toast("Access removed."); renderShareList(); renderFormsTable(); }
   else toast("Couldn't remove. Try again.", true);
+}
+
+async function faReloadForms() {
+  const tbody = document.getElementById('fadm-tbl');
+  if(tbody) tbody.innerHTML = '<tr class="empty-row"><td colspan="7">⏳ লোড হচ্ছে…</td></tr>';
+  try { await (faFull ? loadCustomForms() : loadMyCustomForms(faUser.uid)); } catch(e) {}
+  renderFormsTable();
 }

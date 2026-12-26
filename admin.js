@@ -1302,7 +1302,7 @@ async function openMemberAccess(uid) {
       <p style="font-size:.85rem;margin-bottom:4px;"><strong>${escUser(name)}</strong> · <span style="font-family:monospace;">${escUser(u.memberCode)}</span></p>
       <p style="font-size:.76rem;color:var(--muted);margin-bottom:12px;line-height:1.6;">যে পেজগুলো টিক দেবেন শুধু সেগুলোই এই সদস্য নিজের অ্যাকাউন্ট দিয়ে admin.html-এ এডিট করতে পারবেন।</p>
       <div class="fg"><label>Role label (optional)</label><input class="fi" id="ma-label" value="${String(acc.label || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}" placeholder="e.g. Official Member, Content Team"></div>
-      <div class="fg"><label>⭐ Official Member ID (ফাঁকা রাখলে সে Official নয়)</label><div style="display:flex;gap:8px;"><input class="fi" id="ma-offid" style="text-transform:uppercase;font-family:monospace;" value="${escUser(acc.officialId || '')}" placeholder="e.g. TVM-001"><button type="button" class="e-btn" onclick="document.getElementById('ma-offid').value=nextOfficialId()">Auto</button></div></div>
+      <div class="fg"><label>⭐ Official Member ID (ফাঁকা রাখলে সে Official নয়)</label><div style="display:flex;gap:8px;"><input class="fi" id="ma-offid" style="text-transform:uppercase;font-family:monospace;" value="${escUser(/^[-\u2013\u2014\u2212_.\s]*$/.test(acc.officialId || '') ? '' : acc.officialId)}" placeholder="e.g. TVM-001"><button type="button" class="e-btn" onclick="document.getElementById('ma-offid').value=nextOfficialId()">Auto</button></div></div>
       <div class="fg"><label>Meet room limit (কতটা মিটিং রুম বানাতে পারবে — শুধু Meet access টিক দিলে কাজ করবে)</label><input class="fi" id="ma-meetlimit" type="number" min="1" max="50" value="${Math.max(1, parseInt(acc.meetLimit, 10) || 1)}"></div>
       <div style="display:flex;gap:10px;margin:8px 0;">
         <button class="e-btn" onclick="document.querySelectorAll('.ma-perm').forEach(c=>c.checked=true)">Select all</button>
@@ -1326,7 +1326,8 @@ async function saveMemberAccessUI(uid) {
   const perms = Array.from(document.querySelectorAll('.ma-perm')).filter(c => c.checked).map(c => c.value);
   const label = document.getElementById('ma-label').value.trim();
   let ok;
-  const offId = ((document.getElementById('ma-offid') || {}).value || '').trim().toUpperCase().replace(/\s+/g, '').slice(0, 20);
+  let offId = ((document.getElementById('ma-offid') || {}).value || '').trim().toUpperCase().replace(/\s+/g, '').slice(0, 20);
+  if(/^[-\u2013\u2014\u2212_.]+$/.test(offId)) offId = '';
   if(offId) {
     const dup = Object.entries(getMemberAccessMap()).find(([k, v]) => k !== uid && String(v.officialId || '').toUpperCase() === offId);
     if(dup) return toast('এই Official ID আরেকজনের আছে!', true);

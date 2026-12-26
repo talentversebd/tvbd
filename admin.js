@@ -1320,8 +1320,9 @@ function nextOfficialId() {
 }
 
 async function saveMemberAccessUI(uid) {
+  if(!document.getElementById('toast-top-fix')) { const st = document.createElement('style'); st.id = 'toast-top-fix'; st.textContent = '#toast{z-index:100000 !important}'; document.head.appendChild(st); }
   const u = getRegisteredUsers().find(x => x.id === uid);
-  if(!u) return;
+  if(!u) return toast('User খুঁজে পাওয়া যায়নি — পেজ রিফ্রেশ করুন', true);
   const perms = Array.from(document.querySelectorAll('.ma-perm')).filter(c => c.checked).map(c => c.value);
   const label = document.getElementById('ma-label').value.trim();
   let ok;

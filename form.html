@@ -21,13 +21,14 @@
 body{background:var(--bg);min-height:100vh}
 .pf-wrap{max-width:640px;margin:0 auto;padding:32px 18px 60px;}
 .pf-head{background:var(--card);border:1px solid var(--bdr2);border-top:6px solid var(--blue-br);border-radius:14px;padding:26px 24px;margin-bottom:18px;text-align:center}
-.pf-head img{width:44px;height:44px;border-radius:50%;object-fit:cover;background:#fff;margin-bottom:10px}
+.pf-head > img{width:44px;height:44px;border-radius:50%;object-fit:cover;background:#fff;margin-bottom:10px}
 .pf-head h1{font-family:var(--display);font-weight:600;font-size:1.4rem;margin-bottom:6px}
 .pf-head p{color:var(--muted);font-size:.9rem;white-space:pre-line}
-.pf-cover-img{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:12px;margin:0 0 14px;border:1px solid var(--bdr)}
+.pf-head .pf-cover-img{display:block;width:100%;height:auto;max-height:300px;object-fit:contain;border-radius:12px;margin:0 auto 14px;border:1px solid var(--bdr);background:transparent;cursor:zoom-in}
 .pf-q-img{display:block;max-width:100%;max-height:340px;object-fit:contain;border-radius:10px;margin:8px 0 12px;border:1px solid var(--bdr);cursor:zoom-in}
 .pf-card{background:var(--card);border:1px solid var(--bdr);border-radius:14px;padding:20px;margin-bottom:14px}
 .pf-q-label{font-size:.95rem;font-weight:700;margin-bottom:4px;}
+.pf-q-desc{font-size:.82rem;color:var(--muted);margin:0 0 10px;line-height:1.5;white-space:pre-line}
 .pf-req{color:#f87171;margin-left:3px;}
 .pf-input{width:100%;background:var(--card2);border:1px solid var(--bdr);color:var(--txt);padding:11px 13px;border-radius:8px;font-size:.9rem;outline:none;margin-top:10px;transition:border-color .2s,box-shadow .2s}
 .pf-input:focus{border-color:var(--blue-br);box-shadow:0 0 0 3px rgba(59,130,246,.12)}
@@ -242,6 +243,12 @@ async function initPublicForm() {
     pfSecondsLeft = Math.max(1, Math.ceil(form.duration * 60 - (Date.now() - pfSavedStart) / 1000));
     document.getElementById('pf-timer').classList.remove('pf-hidden');
     updatePfTimerText();
+    if(/[?&]debug=1/.test(location.search)) {
+      const d = document.createElement('div');
+      d.style.cssText = 'margin:8px 0;padding:8px;border:1px dashed #60a5fa;border-radius:8px;font-size:12px;word-break:break-all;color:#93c5fd';
+      d.textContent = 'DEBUG v14 | duration=' + form.duration + ' (' + typeof form.duration + ') | start=' + new Date(pfSavedStart).toLocaleTimeString() + ' | now=' + new Date().toLocaleTimeString() + ' | secondsLeft=' + pfSecondsLeft + ' | id=' + form.id;
+      document.getElementById('pf-timer').insertAdjacentElement('afterend', d);
+    }
     pfTimerInterval = setInterval(() => {
       pfSecondsLeft--;
       updatePfTimerText();
@@ -316,6 +323,7 @@ function renderPfFields() {
     return `
       <div class="pf-card" data-field="${f.id}">
         <div class="pf-q-label">${pfForm.branching ? '' : qNum + '. '}${linkify(f.label)}${req}</div>
+        ${f.description ? `<div class="pf-q-desc">${linkify(f.description)}</div>` : ''}
         ${pfImg(f.image)}
         ${control}
         <div class="pf-err" id="pf-err-${f.id}">This question is required.</div>

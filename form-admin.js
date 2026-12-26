@@ -653,6 +653,7 @@ function renderFieldRows() {
         </div>
         <input class="fi" type="text" value="${(f.label || '').replace(/"/g, '&quot;')}"
           placeholder="Question" onchange="updateFieldProp('${f.id}', 'label', this.value)" style="margin-bottom:8px;">
+        <textarea class="fi" placeholder="Description (optional) — প্রশ্নের নিচে ছোট করে লেখা দেখাবে" onchange="updateFieldProp('${f.id}', 'description', this.value)" style="min-height:44px;margin-bottom:8px;">${(f.description || '').replace(/&/g,'&amp;').replace(/</g,'&lt;')}</textarea>
         ${ffImgHtml(f)}
         ${optionsHtml}
         ${pointsHtml}

@@ -419,6 +419,7 @@ select.fi{cursor:pointer}
           <button class="add-btn" onclick="makeCa()">➕ Make Ambassador</button>
         </div>
         <div id="ca-summary" style="margin-bottom:14px;font-size:.85rem;color:var(--muted);"></div>
+        <button class="add-btn" style="margin-bottom:12px;" onclick="recountCaUI()">🔄 Approved অনুযায়ী গণনা ঠিক করুন</button>
         <div class="tbl-wrap">
           <table class="tbl">
             <thead><tr><th>#</th><th>Name</th><th>Member ID</th><th>Institution</th><th>Registrations</th><th>Approved</th><th>Actions</th></tr></thead>
@@ -999,6 +1000,12 @@ select.fi{cursor:pointer}
       </div>
     </div>
     <div class="fg">
+      <div class="chk-wrap">
+        <input type="checkbox" id="of-linkreg">
+        <label for="of-linkreg"> 👥 Approve-এর অপেক্ষা না করে রেজিস্ট্রেশনের সাথে সাথেই গ্রুপ লিংক দেখাও</label>
+      </div>
+    </div>
+    <div class="fg">
       <label>👥 Participants Group Link</label>
       <input class="fi" id="of-group" placeholder="https://chat.whatsapp.com/…">
     </div>
@@ -1339,13 +1346,13 @@ select.fi{cursor:pointer}
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 
 <!-- Site Scripts -->
-<script src="data.js?v=20"></script>
+<script src="data.js?v=22"></script>
 <script src="render.js?v=7"></script>
 <script src="certificate-render.js?v=2"></script>
 <script src="admin-log.js"></script>
 <script src="admin-auth.js"></script>
-<script src="admin.js?v=14"></script>
-<script src="main.js?v=7"></script>
+<script src="admin.js?v=16"></script>
+<script src="main.js?v=8"></script>
 
 <script src="fx.js"></script>
 <script src="pwa.js"></script>

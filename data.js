@@ -360,11 +360,7 @@ async function addRegistration(r) {
   try {
     const batch = writeBatch(db);
     batch.set(regRef, r);
-    if(code) {
-      // Campus Ambassador credit: +1 on that CA's counter, written in the same batch as the registration
-      const evKey = String(r.olympiad || 'event').replace(/[^A-Za-z0-9 _-]/g, '_').slice(0, 60) || 'event';
-      batch.set(doc(db, "ca_counts", code), { count: increment(1), lastReg: regRef.id, lastAt: Date.now(), byEvent: { [evKey]: increment(1) } }, { merge: true });
-    }
+    // Campus Ambassador credit is NOT given here any more: the CA counter goes +1 only when an admin APPROVES the registration
     await batch.commit();
     return true;
   } catch(err) {
@@ -482,12 +478,38 @@ async function loadRegistrations() {
 /*===== REGISTRATION APPROVAL (admin) =====
    approval = 'pending' (default) | 'approved' | 'rejected'.
    For an event that has "admin approval required" switched on, only approved people can take its exam. */
+// Campus Ambassador counter: counts only APPROVED registrations (+1 on approve, -1 when an approved one is un-approved / deleted)
+function caEvKey(r) { return String(r.olympiad || 'event').replace(/[^A-Za-z0-9 _-]/g, '_').slice(0, 60) || 'event'; }
+function caDeltaFor(r, status) {
+  const code = String(r.refCode || '').trim().toUpperCase();
+  if(!code) return null;
+  const was = r.approval === 'approved', now = status === 'approved';
+  if(was === now) return null;
+  return { code, d: now ? 1 : -1, ev: caEvKey(r) };
+}
+function caApplyDeltas(batch, deltas) {
+  const { doc, increment } = window.firebaseFunctions;
+  const db = window.firebaseDB, byCode = {};
+  deltas.filter(Boolean).forEach(x => {
+    const o = byCode[x.code] = byCode[x.code] || { d: 0, ev: {} };
+    o.d += x.d; o.ev[x.ev] = (o.ev[x.ev] || 0) + x.d;
+  });
+  Object.keys(byCode).forEach(code => {
+    const o = byCode[code]; if(!o.d) return;
+    const byEvent = {}; Object.keys(o.ev).forEach(k => { if(o.ev[k]) byEvent[k] = increment(o.ev[k]); });
+    batch.set(doc(db, "ca_counts", code), { count: increment(o.d), lastAt: Date.now(), byEvent }, { merge: true });
+  });
+}
 async function setRegistrationApproval(id, status) {
   await waitForFirebase();
-  const { doc, updateDoc } = window.firebaseFunctions;
+  const { doc, writeBatch } = window.firebaseFunctions;
+  const db = window.firebaseDB;
   try {
-    await updateDoc(doc(window.firebaseDB, "registrations", id), { approval: status, approvalAt: Date.now() });
     const r = (cache.registrations || []).find(x => x.id === id);
+    const batch = writeBatch(db);
+    batch.update(doc(db, "registrations", id), { approval: status, approvalAt: Date.now() });
+    if(r) caApplyDeltas(batch, [caDeltaFor(r, status)]);
+    await batch.commit();
     if(r) { r.approval = status; r.approvalAt = Date.now(); }
     return true;
   } catch(err) { console.error("Set approval error:", err); return false; }
@@ -498,14 +520,40 @@ async function setRegistrationsApproval(ids, status) {
   const { doc, writeBatch } = window.firebaseFunctions;
   const db = window.firebaseDB;
   try {
-    for(let i = 0; i < ids.length; i += 400) {
-      const batch = writeBatch(db);
-      ids.slice(i, i + 400).forEach(id => batch.update(doc(db, "registrations", id), { approval: status, approvalAt: Date.now() }));
+    const regs = cache.registrations || [];
+    for(let i = 0; i < ids.length; i += 200) {
+      const part = ids.slice(i, i + 200), batch = writeBatch(db), deltas = [];
+      part.forEach(id => {
+        batch.update(doc(db, "registrations", id), { approval: status, approvalAt: Date.now() });
+        const r = regs.find(x => x.id === id); if(r) deltas.push(caDeltaFor(r, status));
+      });
+      caApplyDeltas(batch, deltas);
       await batch.commit();
+      regs.forEach(r => { if(part.includes(r.id)) { r.approval = status; r.approvalAt = Date.now(); } });
     }
-    (cache.registrations || []).forEach(r => { if(ids.includes(r.id)) { r.approval = status; r.approvalAt = Date.now(); } });
     return true;
   } catch(err) { console.error("Bulk approval error:", err); return false; }
+}
+
+// Admin: rebuild every CA counter from the real data (approved registrations only)
+async function recountCaFromApproved() {
+  await waitForFirebase();
+  const { doc, setDoc } = window.firebaseFunctions;
+  const db = window.firebaseDB;
+  try {
+    const regs = await loadRegistrations();
+    const cas = await loadCaCodes();
+    const m = {};
+    cas.forEach(c => { m[c.code] = { count: 0, byEvent: {} }; });
+    regs.forEach(r => {
+      const c = String(r.refCode || '').trim().toUpperCase();
+      if(!c || r.approval !== 'approved') return;
+      m[c] = m[c] || { count: 0, byEvent: {} };
+      m[c].count++; const k = caEvKey(r); m[c].byEvent[k] = (m[c].byEvent[k] || 0) + 1;
+    });
+    for(const code of Object.keys(m)) await setDoc(doc(db, "ca_counts", code), { count: m[code].count, byEvent: m[code].byEvent, lastAt: Date.now() });
+    return Object.keys(m).length;
+  } catch(err) { console.error("CA recount error:", err); return -1; }
 }
 
 async function deleteRegistration(id) {
@@ -513,7 +561,13 @@ async function deleteRegistration(id) {
   const { doc, deleteDoc } = window.firebaseFunctions;
   const db = window.firebaseDB;
   try {
-    await deleteDoc(doc(db, "registrations", id));
+    const rr = (cache.registrations || []).find(x => x.id === id);
+    if(rr && rr.approval === 'approved' && rr.refCode) {
+      const bt = window.firebaseFunctions.writeBatch(db);
+      bt.delete(doc(db, "registrations", id));
+      caApplyDeltas(bt, [caDeltaFor(rr, 'rejected')]);
+      await bt.commit();
+    } else await deleteDoc(doc(db, "registrations", id));
     cache.registrations = cache.registrations.filter(x => x.id !== id);
     return true;
   } catch(err) {
@@ -840,15 +894,50 @@ async function getEventLink(eventId) {
   } catch(err) { return ''; }
 }
 
-async function saveEventLink(eventId, url) {
+async function getEventLinks(eventId) {   // { url, segUrls:{segment:url} }
+  const none = { url: '', segUrls: {} };
+  if(!eventId) return none;
+  await waitForFirebase();
+  const { doc, getDoc } = window.firebaseFunctions;
+  try {
+    const snap = await getDoc(doc(window.firebaseDB, "event_links", eventId));
+    if(!snap.exists()) return none;
+    const d = snap.data();
+    return { url: d.url || '', segUrls: (d.segUrls && typeof d.segUrls === 'object') ? d.segUrls : {} };
+  } catch(err) { return none; }
+}
+
+async function saveEventLink(eventId, url, segUrls) {
   await waitForFirebase();
   const { doc, setDoc, deleteDoc } = window.firebaseFunctions;
   const ref = doc(window.firebaseDB, "event_links", eventId);
+  const clean = {}; Object.keys(segUrls || {}).forEach(k => { const v = String(segUrls[k] || '').trim(); if(v) clean[k] = v; });
   try {
-    if(url) await setDoc(ref, { url, updatedAt: Date.now() });
+    if(url || Object.keys(clean).length) await setDoc(ref, { url: url || '', segUrls: clean, updatedAt: Date.now() });
     else await deleteDoc(ref).catch(() => {});
     return true;
   } catch(err) { console.error("Save event link error:", err); return false; }
+}
+
+// Per-segment confirmation message + group link block for one event.
+// segs = segments the person registered for ([''] when the event has none). showLinks=false hides links (waiting for approval).
+async function segInfoHtml(o, segs, showLinks, dark) {
+  const list = (segs && segs.length ? segs : ['']).map(x => String(x || '').trim());
+  const L = showLinks ? await getEventLinks(o.id) : { url: '', segUrls: {} };
+  const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const msgs = o.segMsg || {}, seen = {}; let html = '';
+  list.forEach(sg => {
+    const msg = sg ? String(msgs[sg] || '').trim() : '';
+    const link = String(L.segUrls[sg] || L.url || '').trim();
+    const showLink = showLinks && link && !seen[link];
+    if(showLink) seen[link] = 1;
+    if(!msg && !showLink) return;
+    html += '<div style="margin-top:12px;">'
+      + (list.length > 1 && sg ? '<div style="font-size:.78rem;font-weight:700;margin-bottom:4px;">' + esc(sg) + '</div>' : '')
+      + (msg ? '<div style="font-size:.85rem;white-space:pre-line;line-height:1.6;text-align:left;border:1px solid rgba(148,163,184,.35);border-radius:12px;padding:10px 12px;' + (dark ? 'color:#fff;background:rgba(255,255,255,.1);' : '') + '">' + esc(msg) + '</div>' : '')
+      + (showLink ? groupLinkHtml(link, dark) : '') + '</div>';
+  });
+  return html;
 }
 
 // A green, clickable "Join Group" block (dark = for use on the dark My Events cards)

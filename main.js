@@ -328,7 +328,7 @@ async function submitRegistration(e) {
       const evs = typeof getOlympiads === 'function' ? getOlympiads() : [];
       const oo = evs.find(x => String(x.title || '').trim().toLowerCase() === String(olympiad || '').trim().toLowerCase());
       const u0 = window.firebaseAuth && window.firebaseAuth.currentUser;
-      if(oo && u0) { await ensureRegistered(oo.id, u0.uid); groupUrl = await getEventLink(oo.id); }
+      if(oo && u0) { await ensureRegistered(oo.id, u0.uid); if(typeof segInfoHtml === 'function') groupUrl = await segInfoHtml(oo, todo.filter(Boolean), !oo.approvalRequired || oo.linkAtReg === true); else if(!oo.approvalRequired || oo.linkAtReg === true) groupUrl = groupLinkHtml(await getEventLink(oo.id)); }
     } catch(e2) { /* optional */ }
 
     // Send confirmation email — best-effort only. A missing/misconfigured
@@ -381,7 +381,7 @@ Message: ${msg || 'N/A'}
       const formWrap = document.getElementById('reg-form-wrap') || document.getElementById('reg-form');
       if(success) {
         if(!document.getElementById('reg-code-box')) success.insertAdjacentHTML('beforeend', regCodeBoxHtml(window.lastRegCode));
-        if(groupUrl && !document.getElementById('reg-group-link')) success.insertAdjacentHTML('beforeend', '<div id="reg-group-link">' + groupLinkHtml(groupUrl) + '</div>');
+        if(groupUrl && !document.getElementById('reg-group-link')) success.insertAdjacentHTML('beforeend', '<div id="reg-group-link">' + groupUrl + '</div>');
         success.style.display = 'block';
         if(formWrap) formWrap.style.display = 'none';      } else {
         // standalone register page has no success panel: show the ID right under the button
@@ -536,7 +536,8 @@ async function submitInlineRegistration(olympiadId) {
           ${o.approvalRequired ? '<p style="color:#fbbf24;font-size:.85rem;margin-top:10px;">⏳ Your registration is waiting for admin approval. You will be able to take the exam once it is approved.</p>' : ''}
           <div id="m-group-link"></div>
         </div>`;
-      if(!o.approvalRequired) getEventLink(o.id).then(u => { const gl = document.getElementById('m-group-link'); if(gl && u) gl.innerHTML = groupLinkHtml(u); });
+      if(typeof segInfoHtml === 'function') segInfoHtml(o, todo.filter(Boolean), !o.approvalRequired || o.linkAtReg === true).then(h => { const gl = document.getElementById('m-group-link'); if(gl && h) gl.innerHTML = h; });
+      else if(!o.approvalRequired || o.linkAtReg === true) getEventLink(o.id).then(u => { const gl = document.getElementById('m-group-link'); if(gl && u) gl.innerHTML = groupLinkHtml(u); });
     }
   } catch(err) {
     console.error("Registration error:", err);
@@ -631,7 +632,8 @@ async function submitInlineCustomRegistration(olympiadId, formId) {
           ${o.approvalRequired ? '<p style="color:#fbbf24;font-size:.85rem;margin-top:10px;">⏳ Your registration is waiting for admin approval. You will be able to take the exam once it is approved.</p>' : ''}
           <div id="m-group-link"></div>
         </div>`;
-      if(!o.approvalRequired) getEventLink(o.id).then(u => { const gl = document.getElementById('m-group-link'); if(gl && u) gl.innerHTML = groupLinkHtml(u); });
+      if(typeof segInfoHtml === 'function') segInfoHtml(o, todo.filter(Boolean), !o.approvalRequired || o.linkAtReg === true).then(h => { const gl = document.getElementById('m-group-link'); if(gl && h) gl.innerHTML = h; });
+      else if(!o.approvalRequired || o.linkAtReg === true) getEventLink(o.id).then(u => { const gl = document.getElementById('m-group-link'); if(gl && u) gl.innerHTML = groupLinkHtml(u); });
     }
   } catch(err) {
     console.error("Custom registration error:", err);

@@ -150,7 +150,6 @@
           <div id="db-fullname" style="font-family:var(--display);font-weight:600;font-size:1.25rem;color:var(--txt);">Loading...</div>
           <div id="db-username" style="color:var(--blue-br);font-size:.85rem;font-weight:600;margin-top:2px;"></div>
           <div id="db-institution-line" style="color:var(--muted);font-size:.85rem;margin-top:2px;"></div>
-          <a href="portfolio-edit.html" style="display:inline-block;margin-top:10px;background:var(--blue);color:#fff;text-decoration:none;border-radius:999px;padding:7px 16px;font-size:.82rem;font-weight:700;">🎨 আমার পোর্টফোলিও</a>
           <div id="db-memberid-wrap" style="display:none;margin-top:10px;align-items:center;gap:8px;flex-wrap:wrap;">
             <span style="background:rgba(37,99,235,.12);border:1px solid var(--bdr2);border-radius:8px;padding:6px 12px;font-size:.82rem;">🆔 Member ID: <strong id="db-memberid" style="letter-spacing:1px;font-family:monospace;"></strong></span>
             <button onclick="dbCopyMemberId()" style="background:none;border:1px solid var(--bdr2);color:var(--txt);border-radius:8px;padding:6px 12px;font-size:.78rem;cursor:pointer;">Copy</button>
@@ -302,11 +301,11 @@
 <script type="module" src="firebase-config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 
-<script src="data.js?v=18"></script>
+<script src="data.js?v=22"></script>
 <script src="render.js?v=7"></script>
 <script src="certificate-render.js?v=2"></script>
 <script src="lang.js"></script>
-<script src="main.js?v=7"></script>
+<script src="main.js?v=8"></script>
   <!-- ═══════════════════════════════════ -->
 <!-- 🔔 NOTICE BAR (Top) -->
 <!-- ═══════════════════════════════════ -->
@@ -653,15 +652,15 @@ async function dbRenderCa() {
   const link = new URL('events.html?ref=' + encodeURIComponent(code), location.href).href;
   box.innerHTML = `<div class="inv-card" style="background:linear-gradient(135deg,rgba(16,185,129,.16),rgba(37,99,235,.12));">
     <h3>🎓 Campus Ambassador</h3>
-    <div class="sub">তুমি TalentVerse-এর Campus Ambassador। কেউ ইভেন্টে রেজিস্ট্রেশনের সময় তোমার কোড <b style="font-family:monospace">${dbEsc(code)}</b> দিলে (অথবা নিচের লিংক দিয়ে ঢুকলে কোড নিজে থেকে বসে যাবে) তোমার সংখ্যায় যোগ হবে।</div>
+    <div class="sub">তুমি TalentVerse-এর Campus Ambassador। কেউ ইভেন্টে রেজিস্ট্রেশনের সময় তোমার কোড <b style="font-family:monospace">${dbEsc(code)}</b> দিলে (অথবা নিচের লিংক দিয়ে ঢুকলে কোড নিজে থেকে বসে যাবে) অ্যাডমিন সেই রেজিস্ট্রেশন Approve করলে তোমার সংখ্যায় যোগ হবে।</div>
     <div class="inv-link"><input id="ca-link" readonly value="${link}"><button class="inv-btn" onclick="(navigator.clipboard?navigator.clipboard.writeText(document.getElementById('ca-link').value):Promise.reject()).then(()=>toast('Link copied! ✅'),()=>{})">Copy</button><button class="inv-btn" style="background:#16a34a" onclick="tvShare({kind:'invite',title:'TalentVerse Bangladesh',text:'TalentVerse-এর ইভেন্টে রেজিস্ট্রেশন করো — আমার Campus Ambassador কোড: ${dbEsc(code)}',url:document.getElementById('ca-link').value})">Share</button></div>
     <div class="inv-stats">
-      <div><div class="inv-count">${mine}</div><div style="font-size:.74rem;color:var(--muted)">তোমার মাধ্যমে রেজিস্ট্রেশন</div></div>
+      <div><div class="inv-count">${mine}</div><div style="font-size:.74rem;color:var(--muted)">তোমার মাধ্যমে Approved রেজিস্ট্রেশন</div></div>
       <div><div class="inv-count" style="color:#fcd34d">${highest}</div><div style="font-size:.74rem;color:var(--muted)">সর্বোচ্চ (${dbEsc(rows.length ? rows[0].name : '—')})</div></div>
       ${rank ? `<span class="inv-badge">তোমার র‍্যাংক #${rank} / ${rows.length}</span>` : ''}
     </div>
     <div class="inv-bar"><i style="width:${highest ? Math.round(mine / highest * 100) : 0}%"></i></div>
-    <div class="inv-list">${evRows.length ? '<b>ইভেন্ট অনুযায়ী:</b><br>' + evRows.map(r => '• ' + dbEsc(r[0]) + ' — ' + r[1] + ' জন').join('<br>') : 'এখনো কেউ তোমার কোড দিয়ে রেজিস্ট্রেশন করেনি।'}
+    <div class="inv-list">${evRows.length ? '<b>ইভেন্ট অনুযায়ী:</b><br>' + evRows.map(r => '• ' + dbEsc(r[0]) + ' — ' + r[1] + ' জন').join('<br>') : 'এখনো তোমার কোডের কোনো রেজিস্ট্রেশন Approve হয়নি।'}
       ${rows.length > 1 ? '<br><br><b>🏆 Top Ambassadors:</b><br>' + rows.slice(0, 5).map((r, i) => (i + 1) + '. ' + dbEsc(r.name) + ' — ' + r.n).join('<br>') : ''}</div>
   </div>`;
 }
@@ -676,7 +675,7 @@ async function dbRenderInvite() {
   const url = new URL('account.html?ref=' + encodeURIComponent(code) + '#signup', location.href).href;
   box.innerHTML = `<div class="inv-card">
     <h3>🎁 বন্ধুদের invite করো</h3>
-    <div class="sub">তোমার লিংক দিয়ে বন্ধু Sign Up করে email verify করলে তোমার সংখ্যায় যোগ হবে। বেশি জনকে আনলে নতুন badge পাবে।</div>
+    <div class="sub">তোমার লিংক দিয়ে বন্ধু Sign Up করে email verify করলে অ্যাডমিন সেই রেজিস্ট্রেশন Approve করলে তোমার সংখ্যায় যোগ হবে। বেশি জনকে আনলে নতুন badge পাবে।</div>
     <div class="inv-link"><input id="inv-url" readonly value="${url}"><button class="inv-btn" onclick="dbCopyInvite()">Copy</button><button class="inv-btn" style="background:#16a34a" onclick="tvShare({kind:'invite',title:'TalentVerse Bangladesh',text:'আমার সাথে TalentVerse Bangladesh-এ যোগ দাও — অলিম্পিয়াড, কুইজ আর ইভেন্টের জন্য!',url:document.getElementById('inv-url').value})">Share</button></div>
     <div class="inv-stats"><div><div class="inv-count" id="inv-count">…</div><div style="font-size:.74rem;color:var(--muted)">বন্ধু যোগ দিয়েছে</div></div><span class="inv-badge" id="inv-badge" style="display:none"></span></div>
     <div class="inv-bar"><i id="inv-bar" style="width:0%"></i></div>
@@ -806,7 +805,7 @@ async function dbLoadDashboard(user) {
             <button onclick="dbDownloadCert('${cert.id}','pdf',this)" style="background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:999px;padding:13px 20px;font-size:.88rem;font-weight:700;cursor:pointer;">PDF</button>
           </div>` : ''}
           ${(o && !r._certOnly && typeof segQuizSlotHtml === 'function') ? segQuizSlotHtml(o, 'card', r.segment) : ''}
-          ${(o && !r._certOnly && (!needAp || ap === 'approved')) ? `<div class="db-group" data-eid="${esc(o.id)}"></div>` : ''}
+          ${(o && !r._certOnly && (!needAp || ap === 'approved' || (o.linkAtReg === true && ap !== 'rejected'))) ? `<div class="db-group" data-eid="${esc(o.id)}" data-seg="${esc(r.segment || '')}"></div>` : ''}
           <a href="events.html${o ? '?event=' + encodeURIComponent(o.id) : ''}" style="display:block;text-align:center;background:#fff;color:#111827;border-radius:999px;padding:14px;font-size:.95rem;font-weight:800;text-decoration:none;">View Details</a>
         </div>
       </div>`;
@@ -815,6 +814,8 @@ async function dbLoadDashboard(user) {
     document.querySelectorAll('.db-group[data-eid]').forEach(async el => {
       const eid = el.dataset.eid;
       await ensureRegistered(eid, user.uid);
+      const ev = olys.find(x => x.id === eid);
+      if(ev && typeof segInfoHtml === 'function') { const h = await segInfoHtml(ev, el.dataset.seg ? String(el.dataset.seg).split(',').map(x => x.trim()).filter(Boolean) : [], true, true); if(h) el.innerHTML = h; return; }
       const url = await getEventLink(eid);
       if(url) el.innerHTML = groupLinkHtml(url, true);
     });

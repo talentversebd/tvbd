@@ -572,6 +572,8 @@ window._ofSegQ = window._ofSegQ || {};
 function ofSegList() {
   return (document.getElementById('of-segments').value || '').split(',').map(s => s.trim()).filter(Boolean);
 }
+window._ofSegG = window._ofSegG || {};
+function ofSegGSet(seg, key, val) { window._ofSegG[seg] = window._ofSegG[seg] || { url: '', msg: '' }; window._ofSegG[seg][key] = val; }
 function ofSegQSet(seg, qid) { if(qid) window._ofSegQ[seg] = qid; else delete window._ofSegQ[seg]; }
 function ofRenderSegQuiz() {
   const box = document.getElementById('of-segq');
@@ -586,7 +588,14 @@ function ofRenderSegQuiz() {
         <select class="fi" style="flex:1;" data-seg="${bcEsc(s)}" onchange="ofSegQSet(this.dataset.seg,this.value)">
           <option value="">-- কুইজ নেই --</option>
           ${quizzes.map(q => `<option value="${q.id}" ${window._ofSegQ[s] === q.id ? 'selected' : ''}>${bcEsc(q.title)}${q.status === 'published' ? '' : ' (Draft)'}</option>`).join('')}
-        </select></div>`).join('');
+        </select></div>`).join('')
+    + '<div style="margin-top:14px;"><label>👥 সেগমেন্ট অনুযায়ী গ্রুপ লিংক ও কনফার্মেশন মেসেজ</label>'
+    + '<div style="font-size:.74rem;color:var(--muted);margin-bottom:8px;line-height:1.6;">যে সেগমেন্টে রেজিস্ট্রেশন করবে, সে শুধু সেই সেগমেন্টের মেসেজ ও গ্রুপ লিংক দেখবে। লিংক ফাঁকা থাকলে উপরের সাধারণ Group Link ব্যবহার হবে। মেসেজ ফাঁকা থাকলে কিছু দেখাবে না।</div>'
+    + segs.map(s => { const g = window._ofSegG[s] || { url: '', msg: '' }; return `<div style="border:1px solid var(--bdr2);border-radius:12px;padding:10px;margin-bottom:8px;">
+        <div style="font-weight:700;font-size:.84rem;margin-bottom:6px;">${bcEsc(s)}</div>
+        <input class="fi" data-seg="${bcEsc(s)}" placeholder="Group link (https://chat.whatsapp.com/…)" value="${bcEsc(g.url || '')}" oninput="ofSegGSet(this.dataset.seg,'url',this.value)" style="margin-bottom:6px;">
+        <textarea class="fi" data-seg="${bcEsc(s)}" placeholder="Confirmation message (optional)" oninput="ofSegGSet(this.dataset.seg,'msg',this.value)" style="min-height:60px;">${bcEsc(g.msg || '')}</textarea></div>`; }).join('')
+    + '</div>';
 }
 
 function populateQuizDropdown(selectedId) {
@@ -618,10 +627,11 @@ function openOlympiadForm() {
   const chk = document.getElementById('of-reg-enabled'); if(chk) chk.checked = false;
   const qr = document.getElementById('of-qreg'); if(qr) qr.checked = true;
   const ap = document.getElementById('of-approve'); if(ap) ap.checked = true;
+  const lr0 = document.getElementById('of-linkreg'); if(lr0) lr0.checked = false;
   document.getElementById('of-iprev').innerHTML = '';
   const gl = document.getElementById('of-group'); if(gl) gl.value = '';
   window._ofGroupLoaded = true;
-  window._ofSegQ = {}; ofRenderSegQuiz();
+  window._ofSegQ = {}; window._ofSegG = {}; ofRenderSegQuiz();
   populateQuizDropdown('');
   populateRegFormDropdown('');
   openFM('ofm');
@@ -630,10 +640,13 @@ function editOlympiad(id) {
   const o = getOlympiads().find(x => x.id === id); if(!o) return;
   window._ofGroupLoaded = false;
   const glEl = document.getElementById('of-group'); if(glEl) glEl.value = '';
-  getEventLink(id).then(u => {
+  window._ofSegG = {}; Object.keys(o.segMsg || {}).forEach(k => { window._ofSegG[k] = { url: '', msg: o.segMsg[k] }; });
+  getEventLinks(id).then(L => {
     if(document.getElementById('of-eid').value !== id) return;
-    const el = document.getElementById('of-group'); if(el) el.value = u || '';
+    const el = document.getElementById('of-group'); if(el) el.value = L.url || '';
+    Object.keys(L.segUrls || {}).forEach(k => { window._ofSegG[k] = Object.assign({ msg: '' }, window._ofSegG[k], { url: L.segUrls[k] }); });
     window._ofGroupLoaded = true;
+    ofRenderSegQuiz();
   });
   document.getElementById('ofm-title').textContent = "Edit Olympiad";
   document.getElementById('of-eid').value = id;
@@ -654,6 +667,7 @@ function editOlympiad(id) {
   const chk = document.getElementById('of-reg-enabled'); if(chk) chk.checked = o.regEnabled||false;
   const qr = document.getElementById('of-qreg'); if(qr) qr.checked = o.quizRegisteredOnly !== false;
   const ap = document.getElementById('of-approve'); if(ap) ap.checked = o.approvalRequired === true;
+  const lr1 = document.getElementById('of-linkreg'); if(lr1) lr1.checked = o.linkAtReg === true;
   document.getElementById('of-iprev').innerHTML = o.img ? `<img src="${o.img}">` : '';
   window._ofSegQ = Object.assign({}, o.segQuiz || {}); ofRenderSegQuiz();
   populateQuizDropdown(o.quizId || '');
@@ -672,13 +686,18 @@ async function saveOlympiad() {
   const segments = document.getElementById('of-segments').value.split(',').map(s => s.trim()).filter(Boolean);
   const isSem = (document.getElementById('of-type')?.value === 'seminar');
   const o = { title, desc, type: isSem ? 'seminar' : 'event', speaker: isSem ? (document.getElementById('of-speaker')?.value || '').trim() : '', time: isSem ? (document.getElementById('of-time')?.value || '').trim() : '', cat: isSem ? 'Seminar' : document.getElementById('of-cat').value, status:document.getElementById('of-st').value, date:document.getElementById('of-dt').value, deadline:document.getElementById('of-rd').value, venue:document.getElementById('of-v').value, prize:document.getElementById('of-pr').value, eligibility:document.getElementById('of-el').value, fee:document.getElementById('of-fe').value, segments, fullDesc:document.getElementById('of-fd').value, img:document.getElementById('of-iu').value, regEnabled:document.getElementById('of-reg-enabled')?.checked||false, quizId:document.getElementById('of-quiz')?.value || '', segQuiz:(() => { const m = {}; segments.forEach(s => { if(window._ofSegQ[s]) m[s] = window._ofSegQ[s]; }); return m; })(), registrationFormId:document.getElementById('of-regform')?.value || '', quizRegisteredOnly:(document.getElementById('of-qreg')?.checked ?? true), approvalRequired:(document.getElementById('of-approve')?.checked ?? false) };
+  const segMsg = {}, segUrls = {};
+  segments.forEach(sg => { const g = window._ofSegG[sg]; if(!g) return; const m = String(g.msg || '').trim().slice(0, 800), u = String(g.url || '').trim(); if(m) segMsg[sg] = m; if(u) segUrls[sg] = u; });
+  for(const k of Object.keys(segUrls)) if(!/^https?:\/\//i.test(segUrls[k])) return toast('"' + k + '" এর লিংক http:// বা https:// দিয়ে শুরু হতে হবে', true);
+  o.segMsg = segMsg;
+  o.linkAtReg = document.getElementById('of-linkreg')?.checked === true;
   const eid = document.getElementById('of-eid').value;
   const groupUrl = (document.getElementById('of-group')?.value || '').trim();
   if(groupUrl && !/^https?:\/\//i.test(groupUrl)) return toast("Group link must start with http:// or https://", true);
   const ok = eid === '' ? await addOlympiad(o) : await updateOlympiad(eid, o);
   if(ok && (eid === '' || window._ofGroupLoaded)) {
     const targetId = eid || (getOlympiads()[0] && getOlympiads()[0].id);
-    if(targetId) await saveEventLink(targetId, groupUrl);
+    if(targetId) await saveEventLink(targetId, groupUrl, segUrls);
   }
   if(ok) { renderOlympiadTable(); renderDashboard(); closeFM('ofm'); toast("Saved! ✅"); }
 }
@@ -3065,6 +3084,14 @@ async function loadCaAdminUI() {
     <td>${i === 0 && r.n ? '🥇' : i + 1}</td><td>${bcEsc(r.name)}</td><td style="font-family:monospace;">${bcEsc(r.code)}</td><td>${bcEsc(r.institution || '—')}</td>
     <td><strong>${r.n}</strong></td><td>${r.ok}</td>
     <td class="tbl-acts"><button class="e-btn" onclick="viewCa('${bcEsc(r.code)}')">View</button><button class="d-btn" onclick="removeCa('${bcEsc(r.code)}')">Remove</button></td></tr>`).join('');
+}
+async function recountCaUI() {
+  if(!confirm('সব CA-র গণনা নতুন করে হিসাব হবে — শুধু Approved রেজিস্ট্রেশন গোনা হবে। চালাবেন?')) return;
+  toast('হিসাব চলছে… একটু অপেক্ষা করুন');
+  const n = await recountCaFromApproved();
+  if(n < 0) return toast('ব্যর্থ! Rules Publish করা আছে কি না দেখুন।', true);
+  toast('হয়ে গেছে ✅ (' + n + ' জন CA)');
+  loadCaAdminUI();
 }
 async function makeCa() {
   const el = document.getElementById('ca-new-code');

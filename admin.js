@@ -2036,6 +2036,7 @@ function openTeamForm() {
   document.getElementById('tf-special').value = '0';
   document.getElementById('tf-dept').value = '';
   if(document.getElementById('tf-mcode')) document.getElementById('tf-mcode').value = '';
+  if(document.getElementById('tf-port')) document.getElementById('tf-port').value = '';
   document.getElementById('tf-desc').value = '';
   document.getElementById('tf-order').value = '';
   document.getElementById('tf-photo').value = '';
@@ -2053,6 +2054,7 @@ function editTeamMember(id) {
   document.getElementById('tf-special').value = m.special ? '1' : '0';
   document.getElementById('tf-dept').value = m.department || '';
   document.getElementById('tf-mcode').value = m.memberCode || '';
+  if(document.getElementById('tf-port')) document.getElementById('tf-port').value = m.portfolio || '';
   document.getElementById('tf-desc').value = m.description || '';
   document.getElementById('tf-order').value = m.order || '';
   document.getElementById('tf-photo').value = m.photo || '';
@@ -2073,7 +2075,9 @@ async function saveTeamMember() {
   if(!role) return toast("Role is required!", true);
   
   const memberCode = (document.getElementById('tf-mcode').value || '').trim().toUpperCase();
-  const member = { name, role, department, description, order, photo, special, memberCode };
+  const portfolio = (document.getElementById('tf-port')?.value || '').trim();
+  if(portfolio && !/^(https?:\/\/\S+|[A-Za-z0-9_\-\/]+\.html(\?\S*)?)$/i.test(portfolio)) return toast("Portfolio link ঠিক নয় — https:// দিয়ে শুরু করো বা m-name.html দাও", true);
+  const member = { name, role, department, description, order, photo, special, memberCode, portfolio };
   const eid = document.getElementById('tf-eid').value;
   
   const btn = document.querySelector('#tfm .fs-btn');

@@ -2759,8 +2759,10 @@ async function loadRegisteredUsers() {
   const { collection, getDocs, query, orderBy } = window.firebaseFunctions;
   const db = window.firebaseDB;
   try {
-    const snap = await getDocs(query(collection(db, "registered_users"), orderBy("createdAt", "desc")));
-    cache.registeredUsers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    // no orderBy here: Firestore silently skips documents that have no createdAt field, which hid some people from the admin list
+    const snap = await getDocs(collection(db, "registered_users"));
+    cache.registeredUsers = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((x, y) => (Number(y.createdAt) || Number(y.lastLoginAt) || 0) - (Number(x.createdAt) || Number(x.lastLoginAt) || 0));
     return cache.registeredUsers;
   } catch(err) {
     console.error("Load registered users error:", err);

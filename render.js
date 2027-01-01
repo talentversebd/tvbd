@@ -138,6 +138,51 @@ function evChips(o) {
   return `<span class="chip">📅 ${o.date || 'TBA'}</span><span class="chip">🏷️ ${o.cat}</span>${o.venue ? `<span class="chip">📍 ${o.venue}</span>` : ''}`;
 }
 
+/*===== EVENT CARD: big Register button, deadline countdown, own share link per event =====*/
+function evDaysLeft(o) {
+  const m = String(o && o.deadline || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(!m) return null;
+  const end = new Date(+m[1], +m[2]-1, +m[3], 23, 59, 59, 999).getTime();
+  return Math.ceil((end - Date.now()) / 86400000);
+}
+function evLink(id) {
+  const base = location.origin + location.pathname.replace(/[^\/]*$/, '');
+  return base + 'events.html?event=' + encodeURIComponent(id);
+}
+function shareEventLink(id, title) {
+  const url = evLink(id);
+  if(navigator.share) { navigator.share({ title: title || 'TalentVerse Bangladesh', url }).catch(() => {}); return; }
+  try { navigator.clipboard.writeText(url).then(() => { if(typeof toast === 'function') toast('লিংক কপি হয়েছে ✅'); }); }
+  catch(e) { prompt('এই লিংকটা কপি করো:', url); }
+}
+function evRegBlock(o, i) {
+  if(!document.getElementById('ev-cta-css')) {
+    const st = document.createElement('style'); st.id = 'ev-cta-css';
+    st.textContent = '.o-cta{margin-top:14px}'
+      + '.o-reg-big{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:13px 16px;border:none;border-radius:14px;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;font-size:1rem;font-weight:800;letter-spacing:.3px;cursor:pointer;box-shadow:0 6px 20px rgba(37,99,235,.45);animation:oRegPulse 2.2s ease-in-out infinite}'
+      + '@keyframes oRegPulse{0%,100%{box-shadow:0 6px 20px rgba(37,99,235,.45)}50%{box-shadow:0 6px 28px rgba(96,165,250,.8)}}'
+      + '.o-reg-closed{width:100%;padding:11px;border-radius:14px;text-align:center;font-weight:700;font-size:.85rem;color:#fca5a5;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.35)}'
+      + '.o-cta-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap}'
+      + '.o-left{font-size:.76rem;font-weight:700;color:#fbbf24}.o-left.hot{color:#f87171}'
+      + '.o-mini{background:none;border:1px solid rgba(148,163,184,.35);color:var(--muted);border-radius:999px;padding:5px 12px;font-size:.74rem;font-weight:600;cursor:pointer}';
+    document.head.appendChild(st);
+  }
+  const ttl = String(o.title || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+  const open = isRegOpen(o);
+  let top = '', left = '';
+  if(open) {
+    top = `<button class="o-reg-big" onclick="event.stopPropagation();openModal(${i});">📝 Register Now</button>`;
+    const d = evDaysLeft(o);
+    if(d !== null) left = d <= 0 ? '<span class="o-left hot">🔥 আজই শেষ দিন!</span>' : `<span class="o-left${d <= 3 ? ' hot' : ''}">⏳ ${d} দিন বাকি</span>`;
+  } else if(o.regEnabled && o.status !== 'past') {
+    top = '<div class="o-reg-closed">⛔ Registration closed</div>';
+  }
+  return `<div class="o-cta">${top}
+      <div class="o-cta-row">${left || '<span></span>'}
+        <span style="display:flex;gap:6px;"><button class="o-mini" onclick="event.stopPropagation();openModal(${i});">Details</button><button class="o-mini" onclick="event.stopPropagation();shareEventLink('${o.id}','${ttl}');">🔗 Share</button></span>
+      </div></div>`;
+}
+
 function renderOlympiads() {
   const grid = document.getElementById('olymp-grid');
   if(!grid) return;
@@ -174,10 +219,7 @@ function renderOlympiads() {
         <h3 class="o-card-title">${o.title}</h3>
         <div class="o-chips">${evChips(o)}</div>
         <p class="o-card-desc">${o.desc}</p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="rm-btn">Read More</button>
-          ${isRegOpen(o) ? `<button class="rm-btn" style="background:linear-gradient(135deg,var(--blue),var(--blue-dk));color:#fff;border:none;" onclick="event.stopPropagation();openModal(${i});">📝 Register Now</button>` : ''}
-        </div>
+        ${evRegBlock(o, i)}
         ${quizTakeButtonHtml(o)}
       </div>`;
     grid.appendChild(card);

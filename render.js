@@ -452,9 +452,24 @@ function renderInlineRegistration(o, prefixHtml) {
 
 /*===== Render a custom (Form Builder) form's fields inline inside the event modal =====*/
 /* clickable green links inside custom registration form text (labels, descriptions, options) */
+function regTidy(t) {
+  t = String(t);
+  if(t.indexOf('\n') !== -1 || t.length < 80) return t; // already has line breaks, or short
+  try {
+    t = t.replace(/([।!])[ \t]*(?=\S)/g, '$1\n\n')
+         .replace(/\?[ \t]+(?=\S)/g, '?\n\n')
+         .replace(/[ \t]+[-–][ \t]+(?=\p{Extended_Pictographic})/gu, '\n')
+         .replace(/(https?:\/\/\S+)[ \t]+(?=[\u0980-\u09FF])/g, '$1\n\n')
+         .replace(/(https?:\/\/\S+)[ \t]+(?=[০-৯0-9]+[.)][ \t])/g, '$1\n\n')
+         .replace(/(https?:\/\/\S+)[ \t]+(?=\S)/g, '$1\n')
+         .replace(/[ \t]+(?=[A-Z][a-z]+ Confirmation:)/g, '\n\n')
+         .replace(/\n{3,}/g, '\n\n');
+  } catch(e) {}
+  return t;
+}
 function regLinkify(text) {
   if(!text) return '';
-  const esc = String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const esc = regTidy(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   return esc.replace(/(https?:\/\/[^\s<]+|www\.[^\s<]+)/gi, (m) => {
     const href = m.indexOf('http') === 0 ? m : 'https://' + m;
     return '<a href="' + href + '" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:#22c55e;font-weight:600;text-decoration:underline;word-break:break-all;">' + m + '</a>';

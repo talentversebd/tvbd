@@ -451,12 +451,21 @@ function renderInlineRegistration(o, prefixHtml) {
 }
 
 /*===== Render a custom (Form Builder) form's fields inline inside the event modal =====*/
+/* clickable green links inside custom registration form text (labels, descriptions, options) */
+function regLinkify(text) {
+  if(!text) return '';
+  const esc = String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return esc.replace(/(https?:\/\/[^\s<]+|www\.[^\s<]+)/gi, (m) => {
+    const href = m.indexOf('http') === 0 ? m : 'https://' + m;
+    return '<a href="' + href + '" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:#22c55e;font-weight:600;text-decoration:underline;word-break:break-all;">' + m + '</a>';
+  });
+}
 function renderCustomRegFields(fields) {
   return fields.map(f => {
     if(f.type === 'section') {
       return `<div style="padding:14px 0 6px;border-top:1px solid var(--bdr);margin-top:10px;">
-        <h4 style="font-family:var(--display);font-weight:600;color:var(--blue-br);margin-bottom:4px;">${f.label}</h4>
-        ${f.description ? `<p style="color:var(--muted);font-size:.85rem;">${f.description}</p>` : ''}
+        <h4 style="font-family:var(--display);font-weight:600;color:var(--blue-br);margin-bottom:4px;white-space:pre-line;">${regLinkify(f.label)}</h4>
+        ${f.description ? `<p style="color:var(--muted);font-size:.85rem;white-space:pre-line;">${regLinkify(f.description)}</p>` : ''}
       </div>`;
     }
     const req = f.required ? '<span style="color:#f87171;margin-left:3px;">*</span>' : '';
@@ -469,13 +478,13 @@ function renderCustomRegFields(fields) {
       control = (f.options || []).map(opt => `
         <label style="display:flex;align-items:center;gap:9px;padding:7px 2px;cursor:pointer;font-size:.88rem;">
           <input type="radio" name="imf-${f.id}" value="${(opt || '').replace(/"/g, '&quot;')}" style="accent-color:var(--blue-br);width:16px;height:16px;flex-shrink:0;">
-          <span>${opt}</span>
+          <span>${regLinkify(opt)}</span>
         </label>`).join('');
     } else if(f.type === 'checkbox') {
       control = (f.options || []).map(opt => `
         <label style="display:flex;align-items:center;gap:9px;padding:7px 2px;cursor:pointer;font-size:.88rem;">
           <input type="checkbox" data-group="imf-${f.id}" value="${(opt || '').replace(/"/g, '&quot;')}" style="accent-color:var(--blue-br);width:16px;height:16px;flex-shrink:0;">
-          <span>${opt}</span>
+          <span>${regLinkify(opt)}</span>
         </label>`).join('');
     } else if(f.type === 'dropdown') {
       control = `<select class="cf-input" id="imf-${f.id}">
@@ -485,7 +494,7 @@ function renderCustomRegFields(fields) {
     } else {
       return ''; // Unsupported field type (e.g. file upload) inside this compact modal view.
     }
-    return `<div class="cf-group"><label>${f.label}${req}</label>${control}</div>`;
+    return `<div class="cf-group"><label style="white-space:pre-line;">${regLinkify(f.label)}${req}</label>${f.description ? `<div style="color:var(--muted);font-size:.8rem;margin:-2px 0 8px;white-space:pre-line;">${regLinkify(f.description)}</div>` : ''}${control}</div>`;
   }).join('');
 }
 
